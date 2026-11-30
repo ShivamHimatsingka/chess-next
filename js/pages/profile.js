@@ -4,6 +4,7 @@ import { LESSONS_FLAT_COUNT } from '../lessons-data.js';
 import { sparkline } from '../ui.js';
 import { account, fetchProfile, fetchLeaderboard } from '../account.js';
 import { openAuthDialog } from '../auth-ui.js';
+import { computeInsights, scorePercent } from '../insights.js';
 import { $, esc } from '../util.js';
 
 const LABELS = { bullet: '⚡ Bullet', blitz: '🔥 Blitz', rapid: '⏱ Rapid', bots: '🤖 Computer', puzzles: '🧩 Puzzles', classical: '♟ Classical' };
@@ -36,6 +37,22 @@ export function mount(root) {
         <div class="card table-card">${rows.length ? `<table class="games"><thead><tr><th>#</th><th>Player</th><th>Rating</th><th>Games</th></tr></thead><tbody>${rows.map((row, i) => `<tr><td>${i + 1}</td><td><a href="#profile?u=${encodeURIComponent(row.id ?? row.username)}">${esc(row.username)}</a></td><td><strong>${row.rating}</strong></td><td>${row.games}</td></tr>`).join('')}</tbody></table>` : '<div class="empty"><p class="muted">No rated games yet. Sign in and play a rated game to get on the board.</p></div>'}</div>`;
       $('#lbCats', root).onclick = event => { const button = event.target.closest('[data-cat]'); if (button) renderLeaderboard(button.dataset.cat); };
     } catch (error) { $('#tabBody', root).innerHTML = `<div class="bad">${esc(error.message)}</div>`; }
+  }
+
+  function renderInsights() {
+    const insights = computeInsights(readGames()), t = insights.total;
+    const bar = b => `<span class="wdl-bar" title="${b.win}W ${b.draw}D ${b.loss}L"><i class="w" style="width:${b.total ? (b.win / b.total) * 100 : 0}%"></i><i class="d" style="width:${b.total ? (b.draw / b.total) * 100 : 0}%"></i><i class="b" style="width:${b.total ? (b.loss / b.total) * 100 : 0}%"></i></span>`;
+    const row = (label, b) => `<tr><td>${esc(label)}</td><td>${b.total}</td><td>${b.win}/${b.draw}/${b.loss}</td><td>${scorePercent(b)}%</td><td>${bar(b)}</td></tr>`;
+    const list = counts => Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([reason, n]) => `<li>${esc(reason)} <b>${n}</b></li>`).join('') || '<li class="muted">—</li>';
+    if (!t.total) { $('#tabBody', root).innerHTML = '<div class="card empty"><div class="empty-icon">📊</div><h3>No finished games yet</h3><p class="muted">Play a few games (against the computer, a friend, or online) and your statistics will appear here.</p><a class="btn btn-green" href="#play">Play a game</a></div>'; return; }
+    $('#tabBody', root).innerHTML = `
+      <div class="cards rating-cards"><div class="card rating-card"><small>Games</small><strong>${t.total}</strong></div><div class="card rating-card"><small>Score</small><strong>${scorePercent(t)}%</strong><small class="muted">${t.win}W ${t.draw}D ${t.loss}L</small></div><div class="card rating-card"><small>Best win streak</small><strong>${insights.bestStreak}</strong><small class="muted">current ${insights.currentStreak}</small></div><div class="card rating-card"><small>Average length</small><strong>${insights.avgMoves}</strong><small class="muted">moves</small></div></div>
+      <div class="card"><div class="panel-title">Recent form <small class="muted">newest first</small></div><div class="form-row">${insights.form.map(o => `<span class="outcome ${o}" title="${o}">${o === 'win' ? 'W' : o === 'loss' ? 'L' : 'D'}</span>`).join('')}</div></div>
+      <div class="card table-card"><table class="games"><thead><tr><th></th><th>Games</th><th>W / D / L</th><th>Score</th><th></th></tr></thead><tbody>
+        ${row('As White', insights.byColor.w)}${row('As Black', insights.byColor.b)}${Object.entries(insights.byMode).map(([mode, b]) => row(mode, b)).join('')}</tbody></table></div>
+      <div class="cards two"><div class="card"><div class="panel-title">How you win</div><ul class="bullets">${list(insights.wonBy)}</ul></div><div class="card"><div class="panel-title">How you lose</div><ul class="bullets">${list(insights.lostBy)}</ul></div></div>
+      <div class="card table-card"><div class="panel-title">Your openings</div><table class="games"><thead><tr><th>Opening</th><th>Games</th><th>W / D / L</th><th>Score</th><th></th></tr></thead><tbody>${insights.openings.map(o => row(`${o.eco ? o.eco + ' · ' : ''}${o.name}`, o.bucket)).join('')}</tbody></table></div>
+      <p class="muted small">Based on the ${t.total} finished games saved in this browser${account.user ? ' and your account' : ''}.</p>`;
   }
 
   function overview() {
@@ -80,13 +97,14 @@ export function mount(root) {
     const name = account.user?.username || settings.name || 'Guest';
     root.innerHTML = `
       <div class="page-head profile-head"><div class="avatar big">${esc(name[0].toUpperCase())}</div><div><h1>${esc(name)}</h1><p class="muted" id="headline">${account.user ? 'Signed in' : 'Guest'} · ${games.length} games</p></div></div>
-      <div class="tabs" id="profTabs"><button class="${tab === 'overview' ? 'selected' : ''}" data-tab="overview">Overview</button><button class="${tab === 'leaderboard' ? 'selected' : ''}" data-tab="leaderboard">Leaderboard</button></div>
+      <div class="tabs" id="profTabs"><button class="${tab === 'overview' ? 'selected' : ''}" data-tab="overview">Overview</button><button class="${tab === 'insights' ? 'selected' : ''}" data-tab="insights">Insights</button><button class="${tab === 'leaderboard' ? 'selected' : ''}" data-tab="leaderboard">Leaderboard</button></div>
       <div id="tabBody"></div>`;
     $('#profTabs', root).onclick = event => { const button = event.target.closest('[data-tab]'); if (button) { tab = button.dataset.tab; render(); } };
     if (tab === 'overview') {
       const info = overview();
       $('#headline', root).textContent = `${account.user ? 'Signed in' : 'Guest'} · ${info.games} games · ${info.tally.w}W ${info.tally.d}D ${info.tally.l}L · ${info.solved} puzzles solved`;
-    } else renderLeaderboard();
+    } else if (tab === 'insights') renderInsights();
+    else renderLeaderboard();
   }
 
   render();

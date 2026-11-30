@@ -456,3 +456,4 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
 [hidden] { display: none !important; }
 #tabs { flex-wrap: wrap; } #tabs button { flex: 1 1 auto; }
 .rush-modes { display: grid; gap: 8px; } .rush-modes .btn { display: flex; justify-content: space-between; min-height: 48px; } .rush-modes small { opacity: .8; font-weight: 600; }
+.form-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; } .form-row .outcome { width: 30px; height: 30px; }

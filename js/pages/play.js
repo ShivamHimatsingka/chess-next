@@ -360,6 +360,7 @@ export function mount(root) {
     const made = session.makeMove(move);
     if (!made) { play('illegal'); refreshBoard(); return; }
     viewPly = null;
+    board.setEngineArrows([]); // a hint arrow is only valid for the position it was given for
     play(soundForMove(made, session.chess));
     if (session.mode === 'online') net.move(move).catch(error => { toast(error.message); net.sync().then(reconcile).catch(() => {}); });
     refreshBoard();
@@ -425,7 +426,7 @@ export function mount(root) {
     board.setInteractive(false);
     if (!session.chess.isCheckmate()) play('end');
     const userWon = session.result.winner === userColor, draw = !session.result.winner;
-    if (session.mode === 'bot' && !session.result.aborted) {
+    if (session.mode === 'bot' && !session.result.aborted && !session.hintsUsed) {
       ratingChange = applyRatingResult('bots', session.players[other(userColor)].rating || 800, draw ? 0.5 : userWon ? 1 : 0);
     } else if (session.mode === 'online') {
       // Online ratings are computed by the server for rated games between accounts.
@@ -463,7 +464,8 @@ export function mount(root) {
       <div class="controls">
         ${over ? '' : `${canAbort ? '<button class="btn" data-act="abort">✖ Abort</button>' : ''}
         ${!canAbort && !over ? `<button class="btn" data-act="draw">½ Draw</button><button class="btn" data-act="resign">⚑ Resign</button>` : ''}
-        ${canTakeback ? '<button class="btn" data-act="takeback">↩ Takeback</button>' : ''}`}
+        ${canTakeback ? '<button class="btn" data-act="takeback">↩ Takeback</button>' : ''}
+        ${session.mode === 'bot' && !over ? `<button class="btn" data-act="hint" ${(session.hintsUsed || 0) >= 3 ? 'disabled' : ''}>💡 Hint (${3 - (session.hintsUsed || 0)})</button>` : ''}`}
         <button class="btn" data-act="flip">⇅ Flip</button>
         <button class="btn" data-act="copy-pgn">PGN</button>
         <button class="btn" data-act="copy-fen">FEN</button>
@@ -530,6 +532,7 @@ export function mount(root) {
         if (session.mode === 'online') { try { await net.abort(); } catch (error) { toast(error.message); } }
         break;
       case 'draw': await offerDraw(); break;
+      case 'hint': await showHint(); break;
       case 'accept-draw': try { await net.respondDraw(true); } catch (error) { toast(error.message); } break;
       case 'decline-draw': try { await net.respondDraw(false); } catch (error) { toast(error.message); } break;
       case 'accept-takeback': try { await net.respondTakeback(true); } catch (error) { toast(error.message); } break;
@@ -546,6 +549,22 @@ export function mount(root) {
       case 'new': leaveGame(); showSetup(); break;
       default: break;
     }
+  }
+
+  /** Bot games: ask the engine for the best move (3 per game). A game that used hints is unrated. */
+  async function showHint() {
+    if (!session || session.over || session.mode !== 'bot') return;
+    if (session.turn !== userColor || thinking) { toast('Wait for your turn to ask for a hint'); return; }
+    if ((session.hintsUsed || 0) >= 3) { toast('No hints left in this game'); return; }
+    session.hintsUsed = (session.hintsUsed || 0) + 1;
+    const fen = session.chess.fen();
+    try {
+      const result = await getEngine('hint').analyze(fen, { depth: 13 });
+      if (!session || session.chess.fen() !== fen || !result.bestmove) return;
+      board.setEngineArrows([{ from: result.bestmove.slice(0, 2), to: result.bestmove.slice(2, 4), color: 3, opacity: 0.85, width: 16 }]);
+      toast(`Hint: ${session.hintsUsed} of 3 used — this game will not change your rating`);
+    } catch { toast('The engine could not give a hint'); }
+    renderGamePanel(true);
   }
 
   async function offerDraw() {

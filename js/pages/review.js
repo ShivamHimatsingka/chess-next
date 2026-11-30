@@ -325,7 +325,34 @@ export function mount(root) {
       try { const g = new Chess(item.fenBefore); bestSan = g.move({ from: item.best.slice(0, 2), to: item.best.slice(2, 4), promotion: item.best[4] }).san; } catch { /* keep uci */ }
       text += `<div class="best-was">Best was <b>${esc(bestSan)}</b></div>`;
     }
+    const note = commentary(item);
+    if (note) text += `<div class="best-was">${esc(note)}</div>`;
     return text;
+  }
+
+  /** A plain-English sentence about the move, built from the engine's numbers (not a language model). */
+  function commentary(item) {
+    const mover = item.move.color, text = item.evalAfter.text || '';
+    const matedBy = /^-M[1-9]/.test(text) ? 'b' : /^M[1-9]/.test(text) ? 'w' : null;
+    const allowsMate = matedBy && matedBy !== mover;
+    const lines = [];
+    if (item.cls === 'brilliant') lines.push('A brilliant sacrifice: you give up material but keep or increase your advantage.');
+    else if (item.cls === 'great') lines.push('Almost every other move here is clearly worse, and you found this one.');
+    else if (item.cls === 'book') lines.push('A standard opening move.');
+    else if (['inaccuracy', 'mistake', 'blunder'].includes(item.cls)) {
+      lines.push(`This gives away about ${Math.max(1, Math.round(item.loss))}% of your winning chances.`);
+      if (allowsMate) lines.push('It allows a forced checkmate.');
+      if (item.best) {
+        try {
+          const made = new Chess(item.fenBefore).move({ from: item.best.slice(0, 2), to: item.best.slice(2, 4), promotion: item.best[4] });
+          if (made.san.includes('#')) lines.push('There was a checkmate available.');
+          else if (made.captured) lines.push('The better move wins material.');
+          else if (made.san.includes('+')) lines.push('The better move starts with a check.');
+        } catch { /* ignore */ }
+      }
+      if (item.move.captured && item.cls === 'blunder') lines.push('Capturing was not worth it here: check what the opponent can do next.');
+    } else if (item.cls === 'best') lines.push('The engine’s first choice.');
+    return lines.join(' ');
   }
 
   const onKey = event => {

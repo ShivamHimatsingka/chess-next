@@ -13,8 +13,10 @@ You asked for every feature of chess.com. That is not achievable by one develope
 | Play a friend by link / code | ✅ | |
 | Rematch, draw offers, resign, abort, chat | ✅ | |
 | Premoves | ✅ | Click a piece on the opponent's turn |
-| Play computer bots | 🟡 | 12 bots, 250–2800; chess.com has dozens of named personalities and bot coaching |
+| Play computer bots | ✅ | 23 named personalities, 250–2800, each with a blurb; up to 3 hints per game (a hinted game is unrated) |
 | Takebacks | ✅ | Instant vs bots; online by request the opponent accepts or declines |
+| Insights (stats from your games) | ✅ | Profile → Insights: form, results by colour and mode, how you win and lose, your openings |
+| Written commentary in Game Review | ✅ | Plain-language sentence per move (mate allowed, missed captures, brilliant/great moves) — template-based, not an AI coach |
 | Pass-and-play | ✅ | |
 | Daily / correspondence chess | ✅ | 1–14 days per move, vs friends (Firebase); you see "Your move" and time left under Friends. No push/email notifications (a static site can't send them) |
 | Variants (Chess960, 3-check, crazyhouse…) | ❌ | The rules library used doesn't support them |
