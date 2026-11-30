@@ -84,6 +84,26 @@ service cloud.firestore {
       allow read, write: if isOwner(uid);
     }
 
+    // ---- forum and blogs ----
+    match /forum/{topicId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.title is string && request.resource.data.title.size() >= 3 && request.resource.data.title.size() <= 100
+                    && request.resource.data.body is string && request.resource.data.body.size() <= 5000
+                    && request.resource.data.replyCount == 0;
+      // Anyone may reply (which bumps replyCount by one and lastAt); only the author edits anything else.
+      allow update: if signedIn() && (resource.data.uid == request.auth.uid
+                    || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['replyCount', 'lastAt'])
+                        && request.resource.data.replyCount == resource.data.replyCount + 1));
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      match /replies/{replyId} {
+        allow read: if signedIn();
+        allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+                      && request.resource.data.text is string && request.resource.data.text.size() <= 2000;
+        allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      }
+    }
+
     // ---- direct messages between two users (document id = the two uids, sorted, joined by "_") ----
     match /dm/{pairId}/messages/{messageId} {
       allow read: if signedIn() && request.auth.uid in pairId.split('_');

@@ -5,6 +5,7 @@ import { backend } from './backend.js';
 import { FirebaseOnline } from './backends/firebase-online.js';
 import { FirebaseSocial } from './backends/firebase-social.js';
 import { FirebaseClubs } from './backends/firebase-clubs.js';
+import { FirebaseForum } from './backends/firebase-forum.js';
 
 // Identity and the active game live in sessionStorage, so two tabs of the same
 // browser are two different players (handy for testing) and a reload resumes the game.
@@ -112,6 +113,13 @@ let shared = null;
 export function onlineClient() {
   if (!shared) shared = backend.kind === 'firebase' ? new FirebaseOnline(backend) : backend.kind === 'node' ? new OnlineClient() : new UnavailableOnline();
   return shared;
+}
+
+let forum;
+/** Forum client, or null when the active backend has no forum. */
+export function forumClient() {
+  if (forum === undefined) forum = backend.kind === 'firebase' ? new FirebaseForum(backend) : null;
+  return forum;
 }
 
 let clubs;

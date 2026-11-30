@@ -31,6 +31,7 @@ jobs:
           node scripts/test-movetree.mjs
           node scripts/test-sw.mjs
           node scripts/test-insights.mjs
+          node scripts/test-variants.mjs
       - name: Firestore game helpers
         run: node scripts/test-firebase-game.mjs
       - name: Online play logic (fake Firestore)
@@ -38,6 +39,7 @@ jobs:
           node scripts/test-firebase-online.mjs
           node scripts/test-firebase-social.mjs
           node scripts/test-firebase-clubs.mjs
+          node scripts/test-firebase-forum.mjs
 
   deploy:
     needs: test

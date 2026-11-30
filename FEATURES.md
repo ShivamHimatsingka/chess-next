@@ -19,7 +19,7 @@ You asked for every feature of chess.com. That is not achievable by one develope
 | Written commentary in Game Review | ✅ | Plain-language sentence per move (mate allowed, missed captures, brilliant/great moves) — template-based, not an AI coach |
 | Pass-and-play | ✅ | |
 | Daily / correspondence chess | ✅ | 1–14 days per move, vs friends (Firebase); you see "Your move" and time left under Friends. No push/email notifications (a static site can't send them) |
-| Variants (Chess960, 3-check, crazyhouse…) | ❌ | The rules library used doesn't support them |
+| Variants | 🟡 | King of the Hill, Three-check and Chess960 (castling disabled — the rules library cannot castle from those positions) vs bots or pass-and-play, unrated. Bots are standard engines with a one-move variant safety net. Crazyhouse, Atomic, Horde etc. ❌ |
 | Online tournaments (arena / Swiss), team matches | ❌ | Needs a server referee; a local tournament manager ✅ is included |
 | Spectating live games | ✅ | Live page lists games in progress and lets you watch (Firebase). No featured "TV" channel or broadcasts |
 | Clubs | ✅ | Create or join clubs, member list, club chat (Firebase). No club matches or club leaderboards yet |
@@ -62,6 +62,7 @@ You asked for every feature of chess.com. That is not achievable by one develope
 | Progress sync across devices | ✅ | |
 | Public profiles, badges | 🟡 | Basic |
 | Friends, requests, direct messages, invites, online status | ✅ | Firebase only. In-app notification badge; no push or email notifications |
-| Forums, blogs, clubs, memberships | ❌ | |
+| Forum and blogs | ✅ | Posts by category with replies (Firebase). Needs the updated `firestore.rules` published |
+| Memberships | ❌ | Nothing to sell |
 
 What is still ❌ falls into three groups: needs a trusted server or staff (anti-cheat, titles, online tournaments with fair pairing, club matches, forums); needs paid developer accounts or licensed content (Apple/Facebook sign-in, videos, lessons at chess.com's scale, native apps); or needs a different rules engine (Chess960 and other variants).

@@ -1,0 +1,26 @@
+// Forum against the fake Firestore.   node scripts/test-firebase-forum.mjs
+import { fake, store } from './fake-firestore.mjs';
+import { FirebaseForum } from '../js/backends/firebase-forum.js';
+let failed = 0;
+const ok = (c, m) => { console.log(c ? 'PASS' : 'FAIL', m); if (!c) failed++; };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const rejects = async (fn, re, m) => { try { await fn(); ok(false, m + ' (no error)'); } catch (e) { ok(re.test(e.message), `${m}: ${e.message}`); } };
+const user = (uid, name) => { store.set(`users/${uid}`, { username: name, ratings: {} }); return new FirebaseForum({ ctx: { fs: fake, db: {}, auth: { currentUser: { uid } } } }); };
+const A = user('uA', 'Ann'), B = user('uB', 'Bob');
+await rejects(() => A.create({ title: 'x', body: 'y' }), /3–100/, 'short title rejected');
+await rejects(() => A.create({ title: 'Hello', body: '  ' }), /Write something/, 'empty body rejected');
+const id = await A.create({ title: 'Best gambit?', body: 'Mine is the Evans.', category: 'Openings' });
+let t = await B.get(id);
+ok(t.title === 'Best gambit?' && t.name === 'Ann' && t.replyCount === 0 && t.category === 'Openings', 'topic created with author name');
+await B.reply(id, 'King\'s Gambit!'); await wait(5); await A.reply(id, 'Bold.');
+t = await A.get(id); const replies = await A.replies(id);
+ok(t.replyCount === 2 && replies.length === 2 && replies[0].name === 'Bob' && replies[1].name === 'Ann', 'replies counted and ordered');
+await wait(5); const id2 = await B.create({ title: 'Blog: my year', body: 'Long text', category: 'nonsense' });
+const list = await A.list();
+ok(list[0].id === id2 && list[0].category === 'General', 'newest activity first; unknown category becomes General');
+await B.reply(id, 'bump'); ok((await A.list())[0].id === id, 'a reply bumps the topic to the top');
+ok((await A.list('General')).length === 1 && (await A.list('Openings')).length === 1, 'category filter');
+await rejects(() => B.remove(id), /own topics/, 'cannot delete someone else\'s topic');
+await A.remove(id); ok((await A.get(id)) === null, 'author deletes their topic');
+await rejects(() => A.reply(id, 'hello?'), /no longer exists/, 'reply to a deleted topic fails');
+console.log(failed ? `${failed} FAILED` : 'ALL PASSED'); process.exit(failed ? 1 : 0);

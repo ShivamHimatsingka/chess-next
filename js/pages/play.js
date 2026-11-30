@@ -13,6 +13,7 @@ import { launch } from '../launch.js';
 import { account, refresh as refreshAccount } from '../account.js';
 import { backend } from '../backend.js';
 import { openAuthDialog } from '../auth-ui.js';
+import { VARIANTS, variantName, startFenFor, adjustBotMove } from '../variants.js';
 
 const TIME_CONTROLS = [
   { group: 'Bullet', items: [[60, 0], [60, 1], [120, 1]] },
@@ -25,7 +26,7 @@ export function mount(root) {
   const net = onlineClient();
   const cleanups = [];
   const state = {
-    tab: 'online', tc: [180, 0], rated: true, botId: 'ava', color: 'random', botTc: [600, 0], localTc: [0, 0],
+    tab: 'online', tc: [180, 0], rated: true, botId: 'ava', color: 'random', botTc: [600, 0], localTc: [0, 0], variant: 'standard',
     ...storage.get('play-setup', {}),
   };
   let session = null, board = null, userColor = 'w', bot = null, viewPly = null, thinking = false;
@@ -165,6 +166,8 @@ export function mount(root) {
       body = `
         <div class="bot-list">${bots}</div>
         <div class="setup-row"><label>Play as</label><div class="seg" id="colorSeg">${['white', 'random', 'black'].map(value => `<button class="${state.color === value ? 'selected' : ''}" data-color="${value}">${value === 'white' ? '♔ White' : value === 'black' ? '♚ Black' : '🎲 Random'}</button>`).join('')}</div></div>
+        <div class="setup-row"><label>Variant</label><select id="variantSel">${VARIANTS.map(v => `<option value="${v.id}" ${state.variant === v.id ? 'selected' : ''}>${v.name}</option>`).join('')}</select></div>
+        <p class="muted small">${esc(VARIANTS.find(v => v.id === state.variant)?.blurb || '')}${state.variant !== 'standard' ? ' Variant games are unrated, and bots only look one move ahead for the variant rule.' : ''}</p>
         <div class="setup-row"><label>Time</label><select id="botTc">${[[0, 0], [180, 0], [300, 0], [600, 0], [900, 10], [1800, 0]].map(([b, i]) => `<option value="${b},${i}" ${state.botTc[0] === b && state.botTc[1] === i ? 'selected' : ''}>${tcText(b, i)}</option>`).join('')}</select></div>
         <button class="btn btn-green btn-xl" id="startBot">Play ${esc(botById(state.botId).name)}</button>`;
     } else if (tab === 'friend') {
@@ -181,6 +184,8 @@ export function mount(root) {
         <div class="setup-row"><label>Have a code?</label><div class="inline"><input id="joinCode" placeholder="ABC123" maxlength="8" autocomplete="off" /><button class="btn" id="joinChallenge">Join</button></div></div>`;
     } else {
       body = `
+        <div class="setup-row"><label>Variant</label><select id="variantSel">${VARIANTS.map(v => `<option value="${v.id}" ${state.variant === v.id ? 'selected' : ''}>${v.name}</option>`).join('')}</select></div>
+        <p class="muted small">${esc(VARIANTS.find(v => v.id === state.variant)?.blurb || '')}${state.variant !== 'standard' ? ' Variant games are unrated, and bots only look one move ahead for the variant rule.' : ''}</p>
         <div class="setup-row"><label>Time</label><select id="localTc">${[[0, 0], [60, 0], [180, 2], [300, 0], [600, 0], [900, 10]].map(([b, i]) => `<option value="${b},${i}" ${state.localTc[0] === b && state.localTc[1] === i ? 'selected' : ''}>${tcText(b, i)}</option>`).join('')}</select></div>
         <p class="muted">Two players share this screen. White moves first.</p>
         <button class="btn btn-green btn-xl" id="startLocal">Start game</button>`;
@@ -207,6 +212,7 @@ export function mount(root) {
       persist();
       showSetup();
     }));
+    $('#variantSel', panel)?.addEventListener('change', event => { state.variant = event.target.value; persist(); showSetup(); });
     $('#botTc', panel)?.addEventListener('change', event => { state.botTc = event.target.value.split(',').map(Number); persist(); });
     $('#localTc', panel)?.addEventListener('change', event => { state.localTc = event.target.value.split(',').map(Number); persist(); });
     $('#signInInline', panel)?.addEventListener('click', event => { event.preventDefault(); openAuthDialog('login'); });
@@ -257,12 +263,12 @@ export function mount(root) {
     const [base, inc] = tc;
     const me = userProfile('bots');
     const opponent = { name: chosen.name, rating: chosen.elo, avatar: chosen.avatar, type: 'bot' };
-    beginSession({ mode: 'bot', base: base * 1000, inc: inc * 1000, white: color === 'w' ? me : opponent, black: color === 'w' ? opponent : me, rated: true, fen: launch.fen }, color, chosen);
+    beginSession({ mode: 'bot', base: base * 1000, inc: inc * 1000, white: color === 'w' ? me : opponent, black: color === 'w' ? opponent : me, rated: true, variant: state.variant, fen: launch.fen || startFenFor(state.variant) || undefined }, color, chosen);
   }
 
   function startLocalGame(tc) {
     const [base, inc] = tc;
-    beginSession({ mode: 'local', base: base * 1000, inc: inc * 1000, white: { name: 'White', type: 'human' }, black: { name: 'Black', type: 'human' }, fen: launch.fen }, 'w');
+    beginSession({ mode: 'local', base: base * 1000, inc: inc * 1000, white: { name: 'White', type: 'human' }, black: { name: 'Black', type: 'human' }, variant: state.variant, fen: launch.fen || startFenFor(state.variant) || undefined }, 'w');
   }
 
   /** True when online play is available; otherwise explains why (and offers sign-in when that is the fix). */
@@ -376,7 +382,8 @@ export function mount(root) {
     board.setInteractive(premoveAllowed());
     setStatus(`${bot.name} is thinking…`);
     try {
-      const move = await chooseBotMove(bot, fen);
+      let move = await chooseBotMove(bot, fen);
+      if (move && session?.variant) move = adjustBotMove(session.variant, fen, session.moves.map(m => m.san), move);
       const wait = botThinkTime(bot) - (Date.now() - started);
       if (wait > 0) await sleep(wait);
       if (token !== botToken || !session || session.over) return;
@@ -426,7 +433,7 @@ export function mount(root) {
     board.setInteractive(false);
     if (!session.chess.isCheckmate()) play('end');
     const userWon = session.result.winner === userColor, draw = !session.result.winner;
-    if (session.mode === 'bot' && !session.result.aborted && !session.hintsUsed) {
+    if (session.mode === 'bot' && !session.result.aborted && !session.hintsUsed && !session.variant) {
       ratingChange = applyRatingResult('bots', session.players[other(userColor)].rating || 800, draw ? 0.5 : userWon ? 1 : 0);
     } else if (session.mode === 'online') {
       // Online ratings are computed by the server for rated games between accounts.
@@ -446,7 +453,7 @@ export function mount(root) {
     const online = session.mode === 'online';
     const canTakeback = !over && session.moves.length > 0;
     const canAbort = !over && session.moves.length < 2 && online;
-    const header = session.mode === 'bot' ? `Playing ${esc(bot.name)} <span class="rating">(${bot.elo})</span>` : online ? 'Online game' : 'Pass & play';
+    const header = session.variant ? `${esc(variantName(session.variant))} · ${session.mode === 'bot' ? esc(bot.name) : 'Pass &amp; play'}` : session.mode === 'bot' ? `Playing ${esc(bot.name)} <span class="rating">(${bot.elo})</span>` : online ? 'Online game' : 'Pass & play';
     const hoursLeft = session.deadline ? Math.max(0, Math.round((session.deadline - Date.now()) / 3600000)) : 0;
     const clockLabel = session.daily ? `Daily · ${session.daily} d/move${session.deadline && !over ? ` · ${hoursLeft >= 48 ? `${Math.round(hoursLeft / 24)} d` : `${hoursLeft} h`} left` : ''}` : session.base ? timeControlLabel(session.base, session.inc) : 'No clock';
     const scroll = $('#moveList', panel)?.scrollTop;
@@ -465,7 +472,7 @@ export function mount(root) {
         ${over ? '' : `${canAbort ? '<button class="btn" data-act="abort">✖ Abort</button>' : ''}
         ${!canAbort && !over ? `<button class="btn" data-act="draw">½ Draw</button><button class="btn" data-act="resign">⚑ Resign</button>` : ''}
         ${canTakeback ? '<button class="btn" data-act="takeback">↩ Takeback</button>' : ''}
-        ${session.mode === 'bot' && !over ? `<button class="btn" data-act="hint" ${(session.hintsUsed || 0) >= 3 ? 'disabled' : ''}>💡 Hint (${3 - (session.hintsUsed || 0)})</button>` : ''}`}
+        ${session.mode === 'bot' && !over && !session.variant ? `<button class="btn" data-act="hint" ${(session.hintsUsed || 0) >= 3 ? 'disabled' : ''}>💡 Hint (${3 - (session.hintsUsed || 0)})</button>` : ''}`}
         <button class="btn" data-act="flip">⇅ Flip</button>
         <button class="btn" data-act="copy-pgn">PGN</button>
         <button class="btn" data-act="copy-fen">FEN</button>

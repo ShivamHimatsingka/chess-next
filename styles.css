@@ -457,3 +457,9 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
 #tabs { flex-wrap: wrap; } #tabs button { flex: 1 1 auto; }
 .rush-modes { display: grid; gap: 8px; } .rush-modes .btn { display: flex; justify-content: space-between; min-height: 48px; } .rush-modes small { opacity: .8; font-weight: 600; }
 .form-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; } .form-row .outcome { width: 30px; height: 30px; }
+
+/* forum */
+.forum-post p, .forum-reply p { margin: .4em 0; line-height: 1.55; overflow-wrap: anywhere; }
+.forum-reply { margin-top: 8px; }
+.seg a { padding: 6px 12px; border-radius: 6px; text-decoration: none; color: inherit; }
+.seg a.selected { background: var(--green, #81b64c); color: #fff; }

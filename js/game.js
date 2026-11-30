@@ -2,6 +2,7 @@
 // Used for local, bot and online games alike.
 import { Chess } from '../vendor/chess.js';
 import { other, sideName, uid } from './util.js';
+import { variantWin, countChecks, variantName } from './variants.js';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -24,6 +25,7 @@ export class GameSession {
    */
   constructor(config) {
     this.id = config.id || uid();
+    this.variant = config.variant && config.variant !== 'standard' ? config.variant : null;
     this.startFen = config.fen || START;
     this.chess = new Chess(this.startFen);
     this.base = config.base || 0;
@@ -38,6 +40,9 @@ export class GameSession {
     this.startedAt = Date.now();
     this.takebacks = 0;
   }
+
+  /** Checks given so far by each side (for Three-check). */
+  checks() { return countChecks(this.moves.map(m => m.san)); }
 
   get turn() { return this.chess.turn(); }
   get over() { return Boolean(this.result); }
@@ -73,9 +78,14 @@ export class GameSession {
 
   #checkEnd(mover) {
     const chess = this.chess;
+    if (this.variant) {
+      const before = countChecks(this.moves.slice(0, -1).map(m => m.san));
+      const won = variantWin(this.variant, chess, mover, before);
+      if (won) { this.finish({ winner: mover, reason: won }); return; }
+    }
     if (chess.isCheckmate()) this.finish({ winner: mover, reason: 'checkmate' });
     else if (chess.isStalemate()) this.finish({ winner: null, reason: 'stalemate' });
-    else if (chess.isInsufficientMaterial()) this.finish({ winner: null, reason: 'insufficient material' });
+    else if (!this.variant && chess.isInsufficientMaterial()) this.finish({ winner: null, reason: 'insufficient material' });
     else if (chess.isThreefoldRepetition()) this.finish({ winner: null, reason: 'repetition' });
     else if (chess.isDrawByFiftyMoves()) this.finish({ winner: null, reason: '50-move rule' });
   }
@@ -154,6 +164,7 @@ export class GameSession {
       White: this.players.w.name,
       Black: this.players.b.name,
       Result: this.resultString(),
+      ...(this.variant ? { Variant: variantName(this.variant) } : {}),
       TimeControl: this.base ? `${this.base / 1000}${this.inc ? `+${this.inc / 1000}` : ''}` : '-',
     };
     for (const [key, value] of Object.entries(headers)) game.setHeader(key, value);
@@ -175,6 +186,7 @@ export class GameSession {
       userColor: userColor || null,
       white: this.players.w.name,
       black: this.players.b.name,
+      variant: this.variant,
     };
   }
 }

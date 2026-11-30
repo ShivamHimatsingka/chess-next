@@ -19,6 +19,7 @@ const ROUTES = {
   history: { title: 'History', load: () => import('./pages/history.js') },
   friends: { title: 'Friends', load: () => import('./pages/friends.js') },
   live: { title: 'Live', load: () => import('./pages/live.js') },
+  forum: { title: 'Forum', load: () => import('./pages/forum.js') },
   clubs: { title: 'Clubs', load: () => import('./pages/clubs.js') },
   profile: { title: 'Profile', load: () => import('./pages/profile.js') },
   tournaments: { title: 'Tournaments', load: () => import('./pages/tournaments.js') },

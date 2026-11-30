@@ -30,6 +30,7 @@ export function computeInsights(games) {
     if (outcome === 'win') wonBy[game.reason || 'unknown'] = (wonBy[game.reason || 'unknown'] || 0) + 1;
     if (outcome === 'loss') lostBy[game.reason || 'unknown'] = (lostBy[game.reason || 'unknown'] || 0) + 1;
     plies += game.plies || 0;
+    if (game.variant) continue; // variant openings aren't standard theory
     try {
       const chess = new Chess();
       chess.loadPgn(game.pgn);
