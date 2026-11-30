@@ -5,7 +5,7 @@
 // (claiming the win), clocks come from move timestamps, and Firestore rules restrict who may write what.
 // This is fine for friendly play; it is not cheat-proof. See FIREBASE_SETUP.md.
 import { Chess } from '../../vendor/chess.js';
-import { snapshotFromGame, clocksFromMoves, firstIllegalMove, resultAfterMoves, timeoutResult, eloUpdate, categoryFor, colorOf } from './firebase-game.js';
+import { DAY_MS, snapshotFromGame, clocksFromMoves, firstIllegalMove, resultAfterMoves, timeoutResult, eloUpdate, categoryFor, colorOf } from './firebase-game.js';
 
 const SEEK_TTL_MS = 5 * 60 * 1000;
 const other = color => (color === 'w' ? 'b' : 'w');
@@ -52,7 +52,7 @@ export class FirebaseOnline extends EventTarget {
       this.unsubs.discovery = this.fs.onSnapshot(q, snap => {
         for (const doc of snap.docs) {
           const data = doc.data();
-          if (data.status === 'active' && doc.id !== this.gameId) this.#adopt(doc.id, true);
+          if (data.status === 'active' && !data.daily && doc.id !== this.gameId) this.#adopt(doc.id, true); // daily games are opened explicitly
         }
       }, error => console.warn('Game discovery failed:', error));
       this.#emit('connection', { online: true });
@@ -137,7 +137,15 @@ export class FirebaseOnline extends EventTarget {
   /** Whoever notices a flag first records it; the transaction makes the claim idempotent. */
   #armFlagTimer(id, data) {
     clearTimeout(this.flagTimer);
-    if (data.result || !data.base || (data.moves || []).length < 2) return;
+    if (data.result || data.status !== 'active') return;
+    if (data.daily) {
+      // Correspondence game: the side to move loses if it takes longer than the allowed days.
+      const moves = data.moves || [], last = moves.length ? moves[moves.length - 1].t : data.created;
+      const wait = Math.min(2 ** 31 - 1, Math.max(0, last + data.daily * DAY_MS - this.now()) + 500);
+      this.flagTimer = setTimeout(() => this.#claimDailyTimeout(id).catch(() => {}), wait);
+      return;
+    }
+    if (!data.base || (data.moves || []).length < 2) return;
     const clocks = clocksFromMoves(data.moves, data.base, data.inc || 0, this.now(), false);
     const side = data.moves.length % 2 === 0 ? 'w' : 'b';
     this.flagTimer = setTimeout(() => this.#claimTimeout(id, side).catch(() => {}), Math.max(0, clocks[side]) + 150);
@@ -150,6 +158,17 @@ export class FirebaseOnline extends EventTarget {
       const clocks = clocksFromMoves(data.moves, data.base, data.inc || 0, this.now(), false);
       if (clocks[side] > 0) return;
       tx.update(ref, { status: 'over', activeFor: [], drawOffer: null, result: timeoutResult(data.moves, side) });
+    });
+  }
+
+  async #claimDailyTimeout(id) {
+    await this.fs.runTransaction(this.db, async tx => {
+      const ref = this.#gameRef(id), snap = await tx.get(ref), data = snap.data();
+      if (!data || data.result || data.status !== 'active' || !data.daily) return;
+      const moves = data.moves || [], last = moves.length ? moves[moves.length - 1].t : data.created;
+      if (this.now() < last + data.daily * DAY_MS) return;
+      const loser = moves.length % 2 === 0 ? 'w' : 'b';
+      tx.update(ref, { status: 'over', activeFor: [], drawOffer: null, result: { winner: loser === 'w' ? 'b' : 'w', reason: 'timeout (days per move)' } });
     });
   }
 
@@ -191,7 +210,7 @@ export class FirebaseOnline extends EventTarget {
     return { uid: this.uid, username: data.username || 'Player', ratings: data.ratings || {} };
   }
 
-  #newGameData(a, b, { base, inc, rated }) {
+  #newGameData(a, b, { base, inc, rated, daily = null }) {
     // a and b: {uid, username, rating}; a.color forces a colour, otherwise it is random.
     const aWhite = a.color ? a.color === 'w' : Math.random() < 0.5;
     const white = aWhite ? a : b, black = aWhite ? b : a;
@@ -199,8 +218,8 @@ export class FirebaseOnline extends EventTarget {
     return {
       players: [white.uid, black.uid], activeFor: [white.uid, black.uid],
       white: brief(white), black: brief(black),
-      base, inc, rated, moves: [], status: 'active', result: null, drawOffer: null, rematch: null, ratingChanges: null, nextGame: null,
-      created: Date.now(),
+      base, inc, rated, daily, moves: [], status: 'active', result: null, drawOffer: null, takebackOffer: null, rematch: null, ratingChanges: null, nextGame: null,
+      created: this.now(),
     };
   }
 
@@ -240,20 +259,21 @@ export class FirebaseOnline extends EventTarget {
     this.#emit('waiting', { seeking: false });
   }
 
-  async createChallenge({ base, inc, color }) {
+  async createChallenge({ base, inc, color, daily = null }) {
     this.uid || fail('Sign in to challenge a friend.');
     await this.connect();
-    const profile = await this.#profile(), baseMs = Math.round(base * 1000), incMs = Math.round(inc * 1000);
-    const category = categoryFor(baseMs, incMs), rating = profile.ratings[category]?.value ?? 800;
+    const profile = await this.#profile(), baseMs = daily ? 0 : Math.round(base * 1000), incMs = daily ? 0 : Math.round(inc * 1000);
+    const category = daily ? 'classical' : categoryFor(baseMs, incMs), rating = profile.ratings[category]?.value ?? 800;
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = Array.from(crypto.getRandomValues(new Uint8Array(3)), n => n.toString(16).padStart(2, '0')).join('').toUpperCase();
       const ref = this.#gameRef(code);
       const created = await this.fs.runTransaction(this.db, async tx => {
         if ((await tx.get(ref)).exists()) return false;
-        tx.set(ref, { players: [this.uid], activeFor: [this.uid], host: { uid: this.uid, username: profile.username, rating, color: color || null }, base: baseMs, inc: incMs, rated: false, moves: [], status: 'waiting', result: null, drawOffer: null, rematch: null, ratingChanges: null, nextGame: null, created: Date.now() });
+        tx.set(ref, { players: [this.uid], activeFor: [this.uid], host: { uid: this.uid, username: profile.username, rating, color: color || null }, base: baseMs, inc: incMs, daily: daily || null, rated: false, moves: [], status: 'waiting', result: null, drawOffer: null, rematch: null, ratingChanges: null, nextGame: null, created: Date.now() });
         return true;
       });
-      if (created) { this.#adopt(code, false); return { code }; }
+      // A daily (correspondence) challenge must not replace a live game that is in progress on this tab.
+      if (created) { if (!daily) this.#adopt(code, false); return { code }; }
     }
     return fail('Could not create a challenge. Try again.');
   }
@@ -262,16 +282,18 @@ export class FirebaseOnline extends EventTarget {
     this.uid || fail('Sign in to join a game.');
     await this.connect();
     const id = String(code || '').trim().toUpperCase(), profile = await this.#profile(), ref = this.#gameRef(id);
+    let isDaily = false;
     await this.fs.runTransaction(this.db, async tx => {
       const snap = await tx.get(ref), data = snap.data();
       if (!data || data.status !== 'waiting') fail('That challenge code was not found or has expired.');
+      isDaily = Boolean(data.daily);
       if (data.host.uid === this.uid) fail('You cannot accept your own challenge.');
-      const category = categoryFor(data.base, data.inc), rating = profile.ratings[category]?.value ?? 800;
-      const game = this.#newGameData({ ...data.host, color: data.host.color }, { uid: this.uid, username: profile.username, rating }, { base: data.base, inc: data.inc, rated: false });
+      const category = data.daily ? 'classical' : categoryFor(data.base, data.inc), rating = profile.ratings[category]?.value ?? 800;
+      const game = this.#newGameData({ ...data.host, color: data.host.color }, { uid: this.uid, username: profile.username, rating }, { base: data.base, inc: data.inc, rated: false, daily: data.daily || null });
       tx.update(ref, { ...game, host: this.fs.deleteField() });
     });
-    this.#adopt(id, true);
-    return { status: 'matched' };
+    if (!isDaily) this.#adopt(id, true); // daily games are opened from the games list
+    return { status: 'matched', daily: isDaily, gameId: id };
   }
 
   async sync() {
@@ -310,7 +332,7 @@ export class FirebaseOnline extends EventTarget {
       const last = moves.length ? moves[moves.length - 1].t : 0;
       const entry = { from: made.from, to: made.to, promotion: made.promotion || null, san: made.san, t: Math.max(this.now(), last + 1) };
       const next = [...moves, entry];
-      const update = { moves: next, drawOffer: null };
+      const update = { moves: next, drawOffer: null, takebackOffer: null };
       const result = resultAfterMoves(next.map(m => ({ ...m, promotion: m.promotion || undefined })));
       if (result) Object.assign(update, { result, status: 'over', activeFor: [] });
       tx.update(ref, update);
@@ -351,13 +373,60 @@ export class FirebaseOnline extends EventTarget {
     return { ok: true };
   }
 
+  /** My unfinished games (live and daily), newest first. */
+  async myGames() {
+    this.uid || fail('Sign in first');
+    const snap = await this.fs.getDocs(this.fs.query(this.fs.collection(this.db, 'games'), this.fs.where('activeFor', 'array-contains', this.uid)));
+    return snap.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(game => game.status === 'active').sort((a, b) => (b.created || 0) - (a.created || 0)).map(game => this.#summary(game));
+  }
+
+  /** Games being played right now (for the Live page). */
+  async liveGames() {
+    const snap = await this.fs.getDocs(this.fs.query(this.fs.collection(this.db, 'games'), this.fs.where('status', '==', 'active'), this.fs.limit(40)));
+    return snap.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(game => !game.daily && game.white && game.black).sort((a, b) => (b.created || 0) - (a.created || 0)).map(game => this.#summary(game));
+  }
+
+  #summary(game) {
+    const moves = game.moves || [], me = colorOf(game, this.uid), turn = moves.length % 2 === 0 ? 'w' : 'b';
+    return { id: game.id, white: game.white?.username || '—', black: game.black?.username || '—', whiteRating: game.white?.rating, blackRating: game.black?.rating, plies: moves.length, base: game.base, inc: game.inc || 0, daily: game.daily || null, rated: Boolean(game.rated), you: me, yourTurn: me === turn, deadline: game.daily ? (moves.length ? moves[moves.length - 1].t : game.created) + game.daily * DAY_MS : null };
+  }
+
+  /** Watch a game as a spectator. cb receives the same snapshot shape as a player (with you = null). Returns an unsubscribe function. */
+  spectate(gameId, cb) {
+    return this.fs.onSnapshot(this.#gameRef(gameId), snap => { if (snap.exists()) cb(snapshotFromGame(gameId, snap.data(), this.uid, this.now())); }, () => cb(null));
+  }
+
+  async offerTakeback() {
+    await this.#update(({ tx, ref, data, me }) => {
+      if (data.result) return;
+      if (!(data.moves || []).length) fail('There is nothing to take back');
+      tx.update(ref, { takebackOffer: me });
+    });
+    return { ok: true };
+  }
+
+  async respondTakeback(accept) {
+    await this.#update(({ tx, ref, data, me }) => {
+      if (data.result) return;
+      const offerer = data.takebackOffer;
+      if (accept && offerer && offerer !== me) {
+        const moves = data.moves || [], toRemove = (moves.length % 2 === 0 ? 'w' : 'b') === offerer ? 2 : 1;
+        const kept = moves.slice(0, Math.max(0, moves.length - toRemove));
+        // The kept moves must stay byte-identical (the security rule requires a pure prefix), so clocks simply
+        // continue from the last kept move's timestamp.
+        tx.update(ref, { moves: kept, takebackOffer: null, drawOffer: null });
+      } else tx.update(ref, { takebackOffer: null });
+    });
+    return { ok: true };
+  }
+
   async rematch() {
     return this.#update(({ tx, ref, data, me }) => {
       if (!data.result) fail('The game is not over');
       if (data.rematch && data.rematch !== me) {
         // The other player already asked: create the new game with colours swapped.
         const newRef = this.fs.doc(this.fs.collection(this.db, 'games'));
-        const next = this.#newGameData({ ...data.black, color: 'w' }, { ...data.white }, { base: data.base, inc: data.inc || 0, rated: data.rated });
+        const next = this.#newGameData({ ...data.black, color: 'w' }, { ...data.white }, { base: data.base, inc: data.inc || 0, rated: data.rated, daily: data.daily || null });
         tx.set(newRef, next);
         tx.update(ref, { nextGame: newRef.id });
         return { status: 'matched' };

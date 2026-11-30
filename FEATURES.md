@@ -14,12 +14,12 @@ You asked for every feature of chess.com. That is not achievable by one develope
 | Rematch, draw offers, resign, abort, chat | ✅ | |
 | Premoves | ✅ | Click a piece on the opponent's turn |
 | Play computer bots | 🟡 | 12 bots, 250–2800; chess.com has dozens of named personalities and bot coaching |
-| Takebacks | 🟡 | Against bots and pass-and-play; online takeback requests ❌ |
+| Takebacks | ✅ | Instant vs bots; online by request the opponent accepts or declines |
 | Pass-and-play | ✅ | |
-| Daily / correspondence chess | ❌ | Needs notifications and long-lived games; would be next on the list |
+| Daily / correspondence chess | ✅ | 1–14 days per move, vs friends (Firebase); you see "Your move" and time left under Friends. No push/email notifications (a static site can't send them) |
 | Variants (Chess960, 3-check, crazyhouse…) | ❌ | The rules library used doesn't support them |
 | Online tournaments (arena / Swiss), team matches | ❌ | Needs a server referee; a local tournament manager ✅ is included |
-| Spectating live games / TV | ❌ | |
+| Spectating live games | ✅ | Live page lists games in progress and lets you watch (Firebase). No featured "TV" channel or broadcasts |
 | Clubs, teams | ❌ | |
 | Fair-play / anti-cheat, title verification | ❌ | Impossible without a trusted server and staff |
 
@@ -34,19 +34,19 @@ You asked for every feature of chess.com. That is not achievable by one develope
 | Keyboard shortcuts (arrows, F to flip, / to search) | ✅ | |
 | Mobile web, installable to home screen | ✅ | Responsive with bottom navigation |
 | Native iOS/Android apps | ❌ | |
-| Offline mode | 🟡 | Bots, lessons and analysis work once loaded; no service worker caching yet |
+| Offline mode | ✅ | A service worker caches the whole app, so bots, lessons, analysis and review work with no connection (online games, puzzles from Lichess and the explorer need a connection). Tested in logic; the embedded preview browser can't run service workers |
 
 ## Learning and analysis
 | Feature | Status | Notes |
 |---|---|---|
-| Game review (Brilliant…Blunder, accuracy, eval graph, key moments) | ✅ | Engine depth 14; no spoken/written coach commentary or "retry the mistake" |
+| Game review (Brilliant…Blunder, accuracy, eval graph, key moments) | ✅ | Plus accuracy per phase (opening / middlegame / endgame) and "Retry mistakes". No written coach commentary |
 | Analysis board with live Stockfish lines | ✅ | |
-| Analysis with move variations (a tree) | ❌ | Currently a single line; replacing a move truncates it |
+| Analysis with move variations (a tree) | ✅ | Branch at any move, promote or delete lines, PGN export keeps variations |
 | Opening explorer (master games) | ✅ | Live from the Lichess database |
 | Endgame tablebase | ✅ | ≤ 7 pieces, live from Lichess |
 | Position editor, PGN / FEN import and export | ✅ | |
 | Lessons | 🟡 | 32 interactive lessons (113 steps) verified against Stockfish; chess.com has hundreds plus videos |
-| Puzzles: daily, practice, Rush, rating | ✅ | From the Lichess database; puzzle themes filter ❌, Puzzle Battle ❌ |
+| Puzzles: daily, practice, Rush, rating | ✅ | From the Lichess database, with a theme filter (mate in N, fork, pin, skewer, endgame…). Puzzle Battle (head-to-head) ❌ |
 | Opening trainer, vision trainer, gambits | ✅ | |
 | Video library, articles, AI coach | ❌ | Content and licensing |
 
@@ -54,10 +54,11 @@ You asked for every feature of chess.com. That is not achievable by one develope
 | Feature | Status | Notes |
 |---|---|---|
 | Google sign-in | ✅ | Via Firebase (see FIREBASE_SETUP.md) |
-| Other sign-in (Apple, Facebook, email) | ❌ | Firebase supports them; not wired up |
+| Email + password sign-in | ✅ | Via Firebase, with password reset email |
+| Apple / Facebook sign-in | ❌ | Needs an Apple Developer / Facebook developer account; Firebase supports both |
 | Progress sync across devices | ✅ | |
 | Public profiles, badges | 🟡 | Basic |
-| Friends list, direct messages, notifications | ❌ | |
+| Friends, requests, direct messages, invites, online status | ✅ | Firebase only. In-app notification badge; no push or email notifications |
 | Forums, blogs, clubs, memberships | ❌ | |
 
-The "❌ not built" items that are technically feasible on this stack (daily games, online takebacks, a move-variation tree, friends, tournaments) are the realistic next steps; the rest depend on content, staff or paid infrastructure.
+What is still ❌ falls into three groups: needs a trusted server or staff (anti-cheat, titles, online tournaments with fair pairing, clubs/teams, forums); needs paid developer accounts or licensed content (Apple/Facebook sign-in, videos, lessons at chess.com's scale, native apps); or needs a different rules engine (Chess960 and other variants).

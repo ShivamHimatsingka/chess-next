@@ -7,6 +7,7 @@ import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleOnline } from './server/online.mjs';
 import { handleAccounts, flushAccounts } from './server/accounts.mjs';
+import { listFiles } from './scripts/make-precache.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const port = Number(process.env.PORT || 4173);
@@ -16,7 +17,7 @@ const types = {
   '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml',
   '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
 };
-const blocked = /^\/(server|data|legacy|\.claude|node_modules|\.git)(\/|$)/;
+const blocked = /^\/(server|scripts|data|legacy|\.claude|node_modules|\.git)(\/|$)/;
 
 createServer(async (req, res) => {
   let url;
@@ -27,6 +28,7 @@ createServer(async (req, res) => {
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { res.writeHead(400).end('Bad request'); return; }
   if (pathname === '/') pathname = '/index.html';
+  if (pathname === '/precache.json') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ files: listFiles(root) })); return; }
   if (pathname === '/favicon.ico') { res.writeHead(204).end(); return; } // the page supplies an inline icon
   const file = resolve(root, `.${pathname}`);
   if ((!file.startsWith(root + sep) && file !== root) || blocked.test(pathname)) { res.writeHead(403).end('Forbidden'); return; }

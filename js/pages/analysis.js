@@ -9,10 +9,12 @@ import { createEvalBar } from '../ui.js';
 import { $, $$, esc, toast, copyText, downloadFile } from '../util.js';
 import { tablebase, describeTablebase, pieceCount } from '../lichess.js';
 
+import { MoveTree } from '../movetree.js';
+
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 export function mount(root) {
-  let startFen = START, moves = [], cursor = 0, engineOn = true, lineCount = 3, depth = 16, alive = true, editing = false, runId = 0;
+  let tree = new MoveTree(START), engineOn = true, lineCount = 3, depth = 16, alive = true, editing = false, runId = 0;
   const engine = getEngine('analysis');
 
   root.innerHTML = `
@@ -29,6 +31,7 @@ export function mount(root) {
         <div class="engine-lines" id="engineLines"><div class="muted">Engine starting…</div></div>
         <div class="move-list" id="moveList"></div>
         <div class="nav-controls"><button class="btn icon" data-act="first">⏮</button><button class="btn icon" data-act="prev">◀</button><button class="btn icon" data-act="next">▶</button><button class="btn icon" data-act="last">⏭</button></div>
+        <div class="controls" id="varTools" hidden><button class="btn small" data-act="promote" id="promoteVar" hidden>↑ Make main line</button><button class="btn small" data-act="delete-from-here">🗑 Delete from here</button></div>
         <div class="controls">
           <button class="btn" data-act="flip">⇅ Flip</button><button class="btn" data-act="editor">✎ Set up</button><button class="btn" data-act="reset">Reset</button>
           <button class="btn" data-act="copy-fen">FEN</button><button class="btn" data-act="copy-pgn">PGN</button><button class="btn" data-act="download">⬇ PGN</button>
@@ -43,24 +46,21 @@ export function mount(root) {
 
   const evalBar = createEvalBar($('#evalBar', root));
   const board = new Board($('#board', root), { onMove: move => onUserMove(move) });
-  const position = () => { const game = new Chess(startFen); for (let i = 0; i < cursor; i++) game.move(moves[i].san); return game; };
+  const position = () => tree.positionAt();
 
   function onUserMove({ from, to, promotion }) {
-    const game = position();
-    const made = game.move({ from, to, promotion });
-    play(soundForMove(made, game));
-    const next = moves[cursor];
-    if (next && next.from === from && next.to === to && (next.promotion || '') === (promotion || '')) cursor++;
-    else { moves = moves.slice(0, cursor); moves.push({ san: made.san, from, to, promotion: made.promotion }); cursor++; }
+    const node = tree.add({ from, to, promotion });
+    if (!node) return;
+    play(soundForMove({ ...node, flags: '', captured: undefined }, tree.positionAt()));
     update();
   }
 
   function update(animate = false) {
-    const game = position(), last = moves[cursor - 1];
+    const game = position(), last = tree.current.parent ? tree.current : null;
     board.setPosition(game, { lastMove: last ? { from: last.from, to: last.to } : null, animate });
     board.setInteractive(!game.isGameOver() && !editing);
     renderMoves();
-    const opening = detectOpening(moves.slice(0, cursor).map(move => move.san));
+    const opening = detectOpening(tree.path().map(node => node.san));
     $('#openingTag', root).textContent = opening ? `${opening.eco} ${opening.name}` : '';
     if (engineOn) analyze(game); else { board.setEngineArrows([]); }
     showTablebase(game.fen(), game.turn());
@@ -110,23 +110,39 @@ export function mount(root) {
     }
   }
 
+  // The move list is inline text with variations in parentheses; every move is a button.
   function renderMoves() {
     const list = $('#moveList', root);
-    let out = '';
-    for (let i = 0; i < moves.length; i += 2) {
-      const white = moves[i], black = moves[i + 1];
-      out += `<div class="move-row"><span class="num">${i / 2 + 1}.</span><button data-ply="${i + 1}" class="${cursor === i + 1 ? 'current' : ''}">${esc(white.san)}</button>${black ? `<button data-ply="${i + 2}" class="${cursor === i + 2 ? 'current' : ''}">${esc(black.san)}</button>` : '<span></span>'}</div>`;
-    }
-    list.innerHTML = out || '<div class="muted empty-moves">Play moves on the board, or import a game.</div>';
+    const white = ply => (ply - 1 + (tree.startsWithBlack ? 1 : 0)) % 2 === 0;
+    const number = ply => tree.startMoveNumber + Math.floor((ply - 1 + (tree.startsWithBlack ? 1 : 0)) / 2);
+    const token = (node, force) => {
+      const label = white(node.ply) ? `<span class="num">${number(node.ply)}.</span>` : force ? `<span class="num">${number(node.ply)}…</span>` : '';
+      return `${label}<button data-node="${node.id}" class="mv ${node === tree.current ? 'current' : ''} ${tree.isMain(node) ? '' : 'alt'}">${esc(node.san)}</button>`;
+    };
+    const emit = (parent, force) => {
+      if (!parent.children.length) return '';
+      const [main, ...alternatives] = parent.children;
+      let html = token(main, force);
+      for (const alt of alternatives) html += `<span class="variation">(${token(alt, true)}${emit(alt, false)})</span>`;
+      return html + emit(main, alternatives.length > 0);
+    };
+    const html = emit(tree.root, tree.startsWithBlack);
+    list.innerHTML = html ? `<div class="move-flow">${html}</div>` : '<div class="muted empty-moves">Play moves on the board, or import a game. Playing a different move makes a variation.</div>';
     list.querySelector('.current')?.scrollIntoView({ block: 'nearest' });
+    const onVariation = tree.current.parent && !tree.isMain(tree.current);
+    $('#varTools', root).hidden = !tree.current.parent;
+    $('#promoteVar', root).hidden = !onVariation;
   }
 
-  function goto(ply) {
-    ply = Math.max(0, Math.min(moves.length, ply));
-    const step = Math.abs(ply - cursor) === 1;
-    cursor = ply;
-    if (moves[ply - 1]) play(soundForMove(moves[ply - 1], null));
-    update(step);
+  function jump(action) {
+    const before = tree.current;
+    if (action === 'first') tree.toStart();
+    else if (action === 'prev') tree.back();
+    else if (action === 'next') tree.forward();
+    else if (action === 'last') tree.toEnd();
+    if (tree.current === before) return;
+    if (tree.current.parent) play(soundForMove({ ...tree.current, flags: '', captured: undefined }, null));
+    update(action === 'prev' || action === 'next');
   }
 
   function loadText(text) {
@@ -139,51 +155,49 @@ export function mount(root) {
         if (!probe.history().length && !/\[FEN/.test(text)) throw new Error('empty');
       } catch {
         const fenGame = new Chess(text); // throws if not a valid FEN
-        startFen = fenGame.fen();
-        moves = []; cursor = 0; update();
+        tree = new MoveTree(fenGame.fen());
+        update();
         return;
       }
       const header = probe.getHeaders();
       const history = probe.history({ verbose: true });
-      startFen = header.FEN || START;
-      moves = history.map(m => ({ san: m.san, from: m.from, to: m.to, promotion: m.promotion }));
-      cursor = moves.length;
+      tree = MoveTree.fromMoves(header.FEN || START, history.map(m => ({ from: m.from, to: m.to, promotion: m.promotion })));
+      tree.toEnd();
       update();
-      toast(`Loaded ${moves.length} moves`);
+      toast(`Loaded ${history.length} moves`);
     } catch {
       toast('Could not read that as a PGN or FEN');
     }
   }
 
-  function pgn() {
-    const game = new Chess(startFen);
-    for (const move of moves) game.move(move.san);
-    return game.pgn();
-  }
+  const pgn = () => tree.toPgn({ Event: 'Analysis', Site: 'CHESS NEXT' });
 
   // ---------- events ----------
   root.addEventListener('click', async event => {
-    const ply = event.target.closest('[data-ply]');
-    if (ply) { goto(Number(ply.dataset.ply)); return; }
+    const nodeButton = event.target.closest('[data-node]');
+    if (nodeButton) {
+      const node = tree.byId.get(Number(nodeButton.dataset.node));
+      if (node) { tree.goto(node); play(soundForMove({ ...node, flags: '', captured: undefined }, null)); update(true); }
+      return;
+    }
     const line = event.target.closest('.engine-line');
     if (line) { const uci = line.dataset.uci; onUserMove({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }); return; }
     const action = event.target.closest('[data-act]')?.dataset.act;
     if (!action) return;
-    if (action === 'first') goto(0);
-    else if (action === 'prev') goto(cursor - 1);
-    else if (action === 'next') goto(cursor + 1);
-    else if (action === 'last') goto(moves.length);
+    if (['first', 'prev', 'next', 'last'].includes(action)) jump(action);
     else if (action === 'flip') { board.flip(); update(); }
-    else if (action === 'reset') { startFen = START; moves = []; cursor = 0; update(); }
+    else if (action === 'reset') { tree = new MoveTree(START); update(); }
+    else if (action === 'delete-from-here') { tree.remove(tree.current); update(); }
+    else if (action === 'promote') { tree.promote(tree.path().find(node => !tree.isMain(node)) || tree.current); update(); }
     else if (action === 'copy-fen') toast((await copyText(position().fen())) ? 'FEN copied' : 'Copy failed');
-    else if (action === 'copy-pgn') toast((await copyText(pgn())) ? 'PGN copied' : 'Copy failed');
+    else if (action === 'copy-pgn') toast((await copyText(pgn())) ? 'PGN copied (with variations)' : 'Copy failed');
     else if (action === 'download') downloadFile('analysis.pgn', pgn(), 'application/x-chess-pgn');
     else if (action === 'editor') openEditor();
   });
   $('#importBtn', root).addEventListener('click', () => loadText($('#importText', root).value));
   $('#reviewBtn', root).addEventListener('click', () => {
-    if (!moves.length) { toast('Add some moves first'); return; }
-    sessionStorage.setItem('chess-next-review-pgn', pgn());
+    if (!tree.mainline().length) { toast('Add some moves first'); return; }
+    sessionStorage.setItem('chess-next-review-pgn', tree.mainlinePgn());
     location.hash = '#review';
   });
   $('#engineToggle', root).addEventListener('change', event => {
@@ -194,10 +208,10 @@ export function mount(root) {
   $('#depthSel', root).addEventListener('change', event => { depth = Number(event.target.value); if (engineOn) update(); });
   const onKey = event => {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-    if (event.key === 'ArrowLeft') { goto(cursor - 1); event.preventDefault(); }
-    else if (event.key === 'ArrowRight') { goto(cursor + 1); event.preventDefault(); }
-    else if (event.key === 'ArrowUp') { goto(0); event.preventDefault(); }
-    else if (event.key === 'ArrowDown') { goto(moves.length); event.preventDefault(); }
+    if (event.key === 'ArrowLeft') { jump('prev'); event.preventDefault(); }
+    else if (event.key === 'ArrowRight') { jump('next'); event.preventDefault(); }
+    else if (event.key === 'ArrowUp') { jump('first'); event.preventDefault(); }
+    else if (event.key === 'ArrowDown') { jump('last'); event.preventDefault(); }
     else if (event.key.toLowerCase() === 'f') { board.flip(); update(); }
   };
   document.addEventListener('keydown', onKey);
@@ -263,7 +277,7 @@ export function mount(root) {
       try {
         const fen = buildFen();
         new Chess(fen);
-        startFen = fen; moves = []; cursor = 0; editing = false; host.hidden = true; editBoard.destroy(); update();
+        tree = new MoveTree(fen); editing = false; host.hidden = true; editBoard.destroy(); update();
       } catch (error) { $('#edStatus', host).textContent = `Not valid yet: ${error.message}`; }
     });
     redraw();

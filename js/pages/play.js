@@ -11,6 +11,7 @@ import { settings, storage, getRatings, applyRatingResult, saveGame } from '../s
 import { $, $$, html, esc, formatClock, timeControlLabel, categoryFor, other, sideName, toast, copyText, downloadFile, modal, sleep, uid } from '../util.js';
 import { launch } from '../launch.js';
 import { account, refresh as refreshAccount } from '../account.js';
+import { backend } from '../backend.js';
 import { openAuthDialog } from '../auth-ui.js';
 
 const TIME_CONTROLS = [
@@ -28,7 +29,7 @@ export function mount(root) {
     ...storage.get('play-setup', {}),
   };
   let session = null, board = null, userColor = 'w', bot = null, viewPly = null, thinking = false;
-  let premove = null;
+  let premove = null, takebackOfferedByOpponent = false;
   let clockTimer = null, botToken = 0, seeking = false, drawOfferedByOpponent = false, finished = false, ratingChange = null;
 
   root.innerHTML = `
@@ -167,9 +168,12 @@ export function mount(root) {
         <div class="setup-row"><label>Time</label><select id="botTc">${[[0, 0], [180, 0], [300, 0], [600, 0], [900, 10], [1800, 0]].map(([b, i]) => `<option value="${b},${i}" ${state.botTc[0] === b && state.botTc[1] === i ? 'selected' : ''}>${tcText(b, i)}</option>`).join('')}</select></div>
         <button class="btn btn-green btn-xl" id="startBot">Play ${esc(botById(state.botId).name)}</button>`;
     } else if (tab === 'friend') {
+      const dailyOk = Boolean(backend.features.social);
       body = `
-        ${tcButtons(state.tc)}
-        ${customTc(state.tc, 'tc')}
+        ${dailyOk ? `<div class="setup-row"><label>Game type</label><div class="seg" id="friendType"><button class="${state.friendType !== 'daily' ? 'selected' : ''}" data-ftype="live">Live</button><button class="${state.friendType === 'daily' ? 'selected' : ''}" data-ftype="daily">Daily (days per move)</button></div></div>` : ''}
+        ${dailyOk && state.friendType === 'daily'
+          ? `<div class="setup-row"><label>Days per move</label><select id="dailyDays">${[1, 2, 3, 5, 7, 14].map(d => `<option value="${d}" ${(state.days || 3) === d ? 'selected' : ''}>${d} day${d === 1 ? '' : 's'}</option>`).join('')}</select></div><p class="muted small">A daily game can take days or weeks. It appears under Friends → Your games in progress.</p>`
+          : `${tcButtons(state.tc)}${customTc(state.tc, 'tc')}`}
         <div class="setup-row"><label>Play as</label><div class="seg" id="colorSeg">${['white', 'random', 'black'].map(value => `<button class="${state.color === value ? 'selected' : ''}" data-color="${value}">${value === 'white' ? '♔ White' : value === 'black' ? '♚ Black' : '🎲 Random'}</button>`).join('')}</div></div>
         <button class="btn btn-green btn-xl" id="createChallenge">Create challenge link</button>
         <div id="challengeBox"></div>
@@ -193,6 +197,8 @@ export function mount(root) {
     $$('#setupTabs button', panel).forEach(button => button.addEventListener('click', () => { state.tab = button.dataset.tab; persist(); showSetup(); }));
     $$('[data-tc]', panel).forEach(button => button.addEventListener('click', () => { state.tc = button.dataset.tc.split(',').map(Number); persist(); showSetup(); }));
     $$('[data-bot]', panel).forEach(button => button.addEventListener('click', () => { state.botId = button.dataset.bot; persist(); showSetup(); }));
+    $$('[data-ftype]', panel).forEach(button => button.addEventListener('click', () => { state.friendType = button.dataset.ftype; persist(); showSetup(); }));
+    $('#dailyDays', panel)?.addEventListener('change', event => { state.days = Number(event.target.value); persist(); });
     $$('#colorSeg button', panel).forEach(button => button.addEventListener('click', () => { state.color = button.dataset.color; persist(); showSetup(); }));
     $$('[data-set-custom]', panel).forEach(button => button.addEventListener('click', () => {
       const inputs = $$('input', button.parentElement), minutes = Number(inputs[0].value), seconds = Number(inputs[1].value || 0);
@@ -285,7 +291,9 @@ export function mount(root) {
     await net.connect();
     try {
       const color = state.color === 'white' ? 'w' : state.color === 'black' ? 'b' : null;
-      const { code } = await net.createChallenge({ name: settings.name, rating: getRatings().blitz.value, base: state.tc[0], inc: state.tc[1], color });
+      const daily = state.friendType === 'daily' && backend.features.social ? (state.days || 3) : null;
+      const { code } = await net.createChallenge({ name: settings.name, rating: getRatings().blitz.value, base: state.tc[0], inc: state.tc[1], color, daily });
+      if (daily) toast('Daily challenge created — share the link; the game appears under Friends when they join');
       const link = `${location.origin}${location.pathname}#play?join=${code}`;
       $('#challengeBox', panel).innerHTML = `<div class="challenge-box"><div class="code">${code}</div><input readonly value="${esc(link)}" id="challengeLink"/><button class="btn" id="copyLink">Copy link</button><p class="muted small">Waiting for your friend to join…</p></div>`;
       $('#copyLink', panel).addEventListener('click', async () => toast((await copyText(link)) ? 'Link copied' : 'Copy failed'));
@@ -332,8 +340,11 @@ export function mount(root) {
     for (let index = session.moves.length; index < snap.moves.length; index++) lastApplied = session.makeMove(snap.moves[index]);
     session.setClocks(snap.clocks.w, snap.clocks.b);
     drawOfferedByOpponent = Boolean(snap.drawOffer && snap.drawOffer !== userColor);
+    takebackOfferedByOpponent = Boolean(snap.takebackOffer && snap.takebackOffer !== userColor);
     if (lastApplied) { play(soundForMove(lastApplied, session.chess)); viewPly = null; }
     const hadRatingChange = Boolean(session.serverRatingChange);
+    session.daily = snap.daily || null;
+    session.deadline = snap.deadline || null;
     session.serverRatingChange = snap.ratingChanges?.[userColor] || null;
     // With Firestore the rating change can arrive a moment after the result: update the card when it does.
     if (session.over && finished && !hadRatingChange && session.serverRatingChange) { ratingChange = session.serverRatingChange; renderGamePanel(); refreshAccount(); }
@@ -432,15 +443,17 @@ export function mount(root) {
     const over = session.over;
     const result = over ? resultCard() : '';
     const online = session.mode === 'online';
-    const canTakeback = !online && !over && session.moves.length > 0;
+    const canTakeback = !over && session.moves.length > 0;
     const canAbort = !over && session.moves.length < 2 && online;
     const header = session.mode === 'bot' ? `Playing ${esc(bot.name)} <span class="rating">(${bot.elo})</span>` : online ? 'Online game' : 'Pass & play';
-    const clockLabel = session.base ? timeControlLabel(session.base, session.inc) : 'No clock';
+    const hoursLeft = session.deadline ? Math.max(0, Math.round((session.deadline - Date.now()) / 3600000)) : 0;
+    const clockLabel = session.daily ? `Daily · ${session.daily} d/move${session.deadline && !over ? ` · ${hoursLeft >= 48 ? `${Math.round(hoursLeft / 24)} d` : `${hoursLeft} h`} left` : ''}` : session.base ? timeControlLabel(session.base, session.inc) : 'No clock';
     const scroll = $('#moveList', panel)?.scrollTop;
     panel.innerHTML = `
       <div class="panel-title">${header}<span class="tag">${clockLabel}</span></div>
       <div class="opening-line" id="openingLine"></div>
       ${result}
+      ${takebackOfferedByOpponent && !over ? '<div class="banner">Your opponent asks to take back a move. <button class="btn btn-small btn-green" data-act="accept-takeback">Accept</button> <button class="btn btn-small" data-act="decline-takeback">Decline</button></div>' : ''}
       ${drawOfferedByOpponent && !over ? '<div class="banner">Your opponent offers a draw. <button class="btn btn-small btn-green" data-act="accept-draw">Accept</button> <button class="btn btn-small" data-act="decline-draw">Decline</button></div>' : ''}
       <div class="move-list" id="moveList" tabindex="0" aria-label="Moves"></div>
       <div class="status" id="gameStatus" role="status"></div>
@@ -519,7 +532,10 @@ export function mount(root) {
       case 'draw': await offerDraw(); break;
       case 'accept-draw': try { await net.respondDraw(true); } catch (error) { toast(error.message); } break;
       case 'decline-draw': try { await net.respondDraw(false); } catch (error) { toast(error.message); } break;
+      case 'accept-takeback': try { await net.respondTakeback(true); } catch (error) { toast(error.message); } break;
+      case 'decline-takeback': try { await net.respondTakeback(false); } catch (error) { toast(error.message); } break;
       case 'takeback': {
+        if (session.mode === 'online') { try { await net.offerTakeback(); toast('Takeback requested'); } catch (error) { toast(error.message); } break; }
         const color = session.mode === 'local' ? other(session.turn) : userColor;
         botToken++; thinking = false;
         if (session.takeback(color)) { viewPly = null; play('move'); refreshBoard(); renderGamePanel(); maybeBotMove(); }

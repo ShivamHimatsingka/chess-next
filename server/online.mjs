@@ -49,6 +49,7 @@ function snapshot(game) {
     turn: game.chess.turn(),
     result: game.result,
     drawOffer: game.drawOffer,
+    takebackOffer: game.takebackOffer || null,
     rated: game.rated,
     players: { w: publicPlayer(game.players.w), b: publicPlayer(game.players.b) },
     rematch: game.rematchFrom || null,
@@ -219,6 +220,7 @@ const actions = {
     if (game.base && game.moves.length > 2) game.clocks[color] += game.inc;
     game.lastTick = now;
     game.drawOffer = null;
+    game.takebackOffer = null;
     const chess = game.chess;
     if (chess.isCheckmate()) endGame(game, { winner: color, reason: 'checkmate' });
     else if (chess.isStalemate()) endGame(game, { winner: null, reason: 'stalemate' });
@@ -248,6 +250,27 @@ const actions = {
     if (body.action === 'offer') game.drawOffer = color;
     else if (body.action === 'accept' && game.drawOffer && game.drawOffer !== color) endGame(game, { winner: null, reason: 'agreement' });
     else game.drawOffer = null;
+    push(game);
+    return { ok: true };
+  },
+  takeback(body) {
+    const { game, color } = requireGame(body);
+    if (game.result) throw Object.assign(new Error('The game is over'), { status: 409 });
+    if (body.action === 'offer') {
+      if (!game.moves.length) throw Object.assign(new Error('There is nothing to take back'), { status: 400 });
+      game.takebackOffer = color;
+    } else if (body.action === 'accept' && game.takebackOffer && game.takebackOffer !== color) {
+      // Undo back to the offerer's turn: one ply if they moved last, otherwise two.
+      const offerer = game.takebackOffer, count = game.chess.turn() === offerer ? 2 : 1;
+      for (let i = 0; i < count && game.moves.length; i++) game.moves.pop();
+      const rebuilt = new Chess(START);
+      for (const m of game.moves) rebuilt.move({ from: m.from, to: m.to, promotion: m.promotion });
+      game.chess = rebuilt;
+      game.takebackOffer = null;
+      game.drawOffer = null;
+      game.lastTick = Date.now();
+      scheduleFlag(game);
+    } else game.takebackOffer = null;
     push(game);
     return { ok: true };
   },

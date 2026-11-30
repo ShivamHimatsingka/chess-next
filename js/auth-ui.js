@@ -1,6 +1,6 @@
 // Sign-in dialog and the account chip in the sidebar. Adapts to the active backend:
 // Google sign-in (Firebase), username + password (Node server), or neither (guest-only site).
-import { account, login, register, logout, signInWithGoogle } from './account.js';
+import { account, login, register, logout, signInWithGoogle, signInWithEmail, registerWithEmail, sendPasswordReset } from './account.js';
 import { backend } from './backend.js';
 import { $, esc, html, toast } from './util.js';
 
@@ -15,7 +15,7 @@ export function openAuthDialog(initialTab = 'login') {
   const onKey = event => { if (event.key === 'Escape') close(); };
 
   function render(error = '') {
-    if (!features.google && !features.password) {
+    if (!features.google && !features.password && !features.email) {
       box.innerHTML = `<div class="auth-brand">♞ CHESS NEXT</div><h2>Accounts aren’t set up here</h2>
         <p class="muted">This copy of the site has no account service connected, so you’re playing as a guest. Everything except online games and cloud sync still works, and your progress is saved in this browser.</p>
         <p class="muted small">Site owner: see <b>FIREBASE_SETUP.md</b> to switch on Google sign-in.</p>
@@ -27,7 +27,16 @@ export function openAuthDialog(initialTab = 'login') {
     box.innerHTML = `
       <div class="auth-brand">♞ CHESS NEXT</div>
       ${features.google ? `<button class="btn btn-xl google-btn" id="googleBtn" type="button">${GOOGLE_LOGO}<span>Continue with Google</span></button>` : ''}
-      ${features.google && features.password ? '<div class="or"><span>or</span></div>' : ''}
+      ${features.google && (features.password || features.email) ? '<div class="or"><span>or</span></div>' : ''}
+      ${features.email ? `
+        <div class="tabs"><button class="${signup ? '' : 'selected'}" data-tab="login">Sign in</button><button class="${signup ? 'selected' : ''}" data-tab="register">Create account</button></div>
+        <form id="emailForm" novalidate>
+          <label class="field"><span>Email</span><input name="email" type="email" autocomplete="email" required autocapitalize="none" spellcheck="false"/></label>
+          ${signup ? '<label class="field"><span>Username (shown to other players)</span><input name="username" autocomplete="nickname" required minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" autocapitalize="none" spellcheck="false"/></label>' : ''}
+          <label class="field"><span>Password</span><input name="password" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" required minlength="6"/></label>
+          <button class="btn btn-green btn-xl" type="submit">${signup ? 'Create account' : 'Sign in'}</button>
+          ${signup ? '' : '<button class="link-btn" type="button" id="forgotBtn">Forgot password?</button>'}
+        </form>` : ''}
       ${features.password ? `
         <div class="tabs"><button class="${signup ? '' : 'selected'}" data-tab="login">Sign in</button><button class="${signup ? 'selected' : ''}" data-tab="register">Create account</button></div>
         <form id="authForm" autocomplete="on" novalidate>
@@ -45,6 +54,24 @@ export function openAuthDialog(initialTab = 'login') {
       const button = event.currentTarget;
       button.disabled = true;
       try { await signInWithGoogle(); close(); toast(`Welcome, ${account.user.username}!`); } catch (error) { render(error.message); }
+    });
+    const emailForm = $('#emailForm', box);
+    if (emailForm) emailForm.onsubmit = async event => {
+      event.preventDefault();
+      const data = new FormData(emailForm), email = String(data.get('email') || '').trim(), password = String(data.get('password') || '');
+      const submit = $('button[type=submit]', box);
+      submit.disabled = true;
+      submit.textContent = 'Please wait…';
+      try {
+        if (signup) await registerWithEmail(email, password, String(data.get('username') || '')); else await signInWithEmail(email, password);
+        close();
+        toast(`Welcome, ${account.user.username}!`);
+      } catch (error) { render(error.message); }
+    };
+    $('#forgotBtn', box)?.addEventListener('click', async () => {
+      const email = String(new FormData(emailForm).get('email') || '').trim();
+      if (!email) { render('Enter your email first, then press “Forgot password?”.'); return; }
+      try { await sendPasswordReset(email); render(''); toast('Password reset email sent'); } catch (error) { render(error.message); }
     });
     const form = $('#authForm', box);
     if (form) form.onsubmit = async event => {

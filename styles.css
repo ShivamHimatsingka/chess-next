@@ -407,3 +407,28 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
 
 .square.premove { background-image: linear-gradient(rgba(220, 50, 40, .55), rgba(220, 50, 40, .55)); }
 .custom-tc { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .custom-tc input { width: 70px; text-align: center; padding: 8px 4px; } .custom-tc span { color: var(--muted); }
+
+/* move variations */
+.move-flow { line-height: 2; padding: 4px 6px; }
+.move-flow .num { color: var(--muted); font-size: 13px; margin: 0 2px 0 6px; }
+.move-flow .mv { background: transparent; border: 0; border-radius: 4px; padding: 2px 5px; font-weight: 700; }
+.move-flow .mv:hover { background: var(--card2); }
+.move-flow .mv.current { background: var(--green); color: #fff; }
+.move-flow .mv.alt { font-weight: 500; color: #b9cfe8; }
+.move-flow .variation { display: inline; color: var(--muted); margin-left: 4px; }
+
+.phase-table { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 4px 8px; background: var(--bg2); border-radius: 8px; padding: 8px 10px; font-size: 13px; text-align: center; } .phase-table span:nth-child(3n+1) { text-align: left; color: var(--muted); } .phase-table b { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* friends, live, daily */
+.friends-layout { grid-template-columns: minmax(300px, 1fr) minmax(280px, 380px); }
+.friends-main { display: grid; gap: 14px; align-content: start; }
+.friend-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.friend-row.game-row { background: transparent; border: 0; border-top: 1px solid var(--line); width: 100%; text-align: left; padding: 10px 0; color: inherit; }
+.grow { flex: 1; }
+.presence { width: 10px; height: 10px; border-radius: 50%; background: #5b5955; flex: none; } .presence.on { background: var(--green); }
+.tag.turn { background: var(--green); color: #fff; }
+.chat-log.tall { height: 340px; } .chat-line.mine b { color: var(--gold); }
+.live-card { text-align: left; display: grid; gap: 4px; border: 0; color: inherit; } .live-card:hover { filter: brightness(1.1); } .live-card .vs { color: var(--muted); margin: 0 6px; font-size: 12px; }
+.nav-badge { margin-left: auto; background: #e5564f; color: #fff; border-radius: 10px; font-size: 11px; font-weight: 800; padding: 1px 7px; }
+@media (max-width: 900px) { .friends-layout { grid-template-columns: 1fr; } }
+@media (max-width: 1180px) and (min-width: 701px) { .nav-badge { position: absolute; top: 2px; right: 6px; font-size: 9px; padding: 0 5px; } .nav-item { position: relative; } }

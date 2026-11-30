@@ -5,7 +5,7 @@ import { PIECE_SETS } from '../pieces.js';
 import { settings, updateSettings, BOARD_THEMES } from '../store.js';
 import { play } from '../sound.js';
 import { $, esc, toast, modal } from '../util.js';
-import { account, logout, changePassword, deleteAccount, setUsername } from '../account.js';
+import { account, logout, changePassword, deleteAccount, setUsername, sendPasswordReset } from '../account.js';
 import { backend } from '../backend.js';
 import { openAuthDialog } from '../auth-ui.js';
 
@@ -30,7 +30,7 @@ export function mount(root) {
         <div class="controls"><button class="btn" id="testSound">🔊 Test sound</button></div></div>
       <div class="card" id="accountCard"><div class="panel-title">Account</div>${account.user
         ? `<p>Signed in as <strong>${esc(account.user.username)}</strong>.<br/><span class="muted small">Your games, ratings and progress sync across devices.</span></p>
-           <div class="controls">${backend.features.password ? '<button class="btn" id="pwBtn">Change password</button>' : ''}<button class="btn" id="outBtn">Sign out</button><button class="btn" id="delBtn">Delete account</button></div>`
+           <div class="controls">${backend.features.password ? '<button class="btn" id="pwBtn">Change password</button>' : ''}${backend.authMethod?.() === 'password' ? '<button class="btn" id="resetBtn">Email me a password reset</button>' : ''}<button class="btn" id="outBtn">Sign out</button><button class="btn" id="delBtn">Delete account</button></div>`
         : `<p class="muted">You are playing as a guest. ${backend.kind === 'none' ? 'Accounts are not set up on this site, so your progress is saved in this browser only.' : 'Sign in to save progress across devices, play rated games and appear on the leaderboard.'}</p>${backend.kind === 'none' ? '' : '<div class="controls"><button class="btn btn-green" id="inBtn">Sign in / Create account</button></div>'}`}</div>
       <div class="card"><div class="panel-title">Your data</div><p class="muted">Games, ratings and progress are stored only in this browser.</p>
         <div class="controls"><button class="btn" id="resetData">Reset all local data</button></div></div>
@@ -76,9 +76,10 @@ export function mount(root) {
     if (!result) return;
     try { await changePassword(result.current, result.next); toast('Password changed'); } catch (error) { toast(error.message); }
   });
+  $('#resetBtn', root)?.addEventListener('click', async () => { try { await sendPasswordReset(backend.userEmail()); toast('Reset email sent'); } catch (error) { toast(error.message); } });
   $('#delBtn', root)?.addEventListener('click', async () => {
     let secret = true;
-    if (backend.features.password) {
+    if (backend.features.password || backend.authMethod?.() === 'password') {
       secret = await askPassword('Delete your account?', 'This permanently deletes your account and synced data. Enter your password to confirm.');
     } else if (!(await modal({ title: 'Delete your account?', body: '<p class="muted">This permanently deletes your account and synced data. You will be asked to confirm with Google.</p>', buttons: [{ label: 'Cancel', value: false }, { label: 'Delete', value: true, primary: true }] }))) secret = null;
     if (!secret) return;

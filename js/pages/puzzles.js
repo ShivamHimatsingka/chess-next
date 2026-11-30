@@ -9,6 +9,9 @@ import { $, esc, formatClock, toast, sleep } from '../util.js';
 
 const API = 'https://lichess.org/api/puzzle';
 
+// Lichess "angles": puzzle themes you can practise.
+const THEMES = [['mix', 'Mixed'], ['mateIn1', 'Mate in 1'], ['mateIn2', 'Mate in 2'], ['mateIn3', 'Mate in 3'], ['fork', 'Fork'], ['pin', 'Pin'], ['skewer', 'Skewer'], ['discoveredAttack', 'Discovered attack'], ['backRankMate', 'Back-rank mate'], ['smotheredMate', 'Smothered mate'], ['hangingPiece', 'Hanging piece'], ['trappedPiece', 'Trapped piece'], ['deflection', 'Deflection'], ['sacrifice', 'Sacrifice'], ['quietMove', 'Quiet move'], ['opening', 'Opening'], ['middlegame', 'Middlegame'], ['endgame', 'Endgame'], ['crushing', 'Crushing'], ['short', 'Short'], ['long', 'Long']];
+
 /** Convert a Lichess puzzle payload to {id, fen, solution, rating, themes}. */
 function fromLichess(data) {
   const game = new Chess();
@@ -31,7 +34,7 @@ function markSolved(id) {
 }
 
 export function mount(root) {
-  let mode = storage.get('puzzle-mode', 'practice');
+  let mode = storage.get('puzzle-mode', 'practice'), theme = storage.get('puzzle-theme', 'mix');
   let puzzle = null, game = null, cursor = 0, board = null, locked = false, failed = false, hintUsed = false;
   let queue = [], token = 0, rush = null, rushTimer = null, alive = true;
 
@@ -56,10 +59,12 @@ export function mount(root) {
     panel.innerHTML = `${header()}
       <div class="puzzle-meta"><div><small>Your puzzle rating</small><strong>${rating}</strong></div><div><small>Puzzle rating</small><strong>${puzzle ? puzzle.rating : '—'}</strong></div><div><small>Solved</small><strong>${solvedSet().size}</strong></div></div>
       ${rushInfo}
+      ${mode === 'practice' ? `<label class="setup-row"><span class="small muted">THEME</span><select id="themeSel">${THEMES.map(([value, label]) => `<option value="${value}" ${value === theme ? 'selected' : ''}>${label}</option>`).join('')}</select></label>` : ''}
       <div class="puzzle-status" role="status">${statusHtml}</div>
       <div class="controls">${controls}</div>
       ${puzzle ? `<div class="muted small">${puzzle.themes.slice(0, 3).map(theme => `<span class="tag">${esc(theme)}</span>`).join(' ')}${puzzle.online ? ` · <a href="https://lichess.org/training/${encodeURIComponent(puzzle.id)}" target="_blank" rel="noopener noreferrer">Source ↗</a>` : ''}</div>` : ''}
       <p class="muted small">Puzzles: Lichess open database (CC0). Offline? A built-in set is used.</p>`;
+    $('#themeSel', panel)?.addEventListener('change', event => { theme = event.target.value; storage.set('puzzle-theme', theme); queue = []; load(); });
     $('#modeTabs', panel).onclick = event => { const button = event.target.closest('[data-mode]'); if (button) switchMode(button.dataset.mode); };
   }
 
@@ -79,14 +84,15 @@ export function mount(root) {
       try { return fromLichess(await fetchJson(`${API}/daily`)); } catch { return pickOffline(); }
     }
     if (!queue.length) {
-      try { queue = (await fetchJson(`${API}/batch/mix?nb=15`)).puzzles.map(fromLichess); } catch { queue = []; }
+      try { queue = (await fetchJson(`${API}/batch/${encodeURIComponent(mode === 'practice' ? theme : 'mix')}?nb=15`)).puzzles.map(fromLichess); } catch { queue = []; }
     }
     return queue.shift() || pickOffline();
   }
 
   function pickOffline() {
-    const solved = solvedSet(), pool = OFFLINE_PUZZLES.filter(item => !solved.has(item.id));
-    const list = pool.length ? pool : OFFLINE_PUZZLES;
+    const solved = solvedSet(), themed = mode === 'practice' && theme !== 'mix' ? OFFLINE_PUZZLES.filter(item => item.themes.includes(theme)) : OFFLINE_PUZZLES;
+    const source = themed.length ? themed : OFFLINE_PUZZLES, pool = source.filter(item => !solved.has(item.id));
+    const list = pool.length ? pool : source;
     // Near the player's rating, with a bit of variety.
     const target = getRatings().puzzles.value;
     const sorted = [...list].sort((a, b) => Math.abs(a.rating - target) - Math.abs(b.rating - target)).slice(0, 8);

@@ -24,10 +24,16 @@ jobs:
           node-version: 20
       - name: Lesson positions are legal and answers match Stockfish
         run: node scripts/verify-lessons.mjs
+      - name: Move tree, service worker
+        run: |
+          node scripts/test-movetree.mjs
+          node scripts/test-sw.mjs
       - name: Firestore game helpers
         run: node scripts/test-firebase-game.mjs
       - name: Online play logic (fake Firestore)
-        run: node scripts/test-firebase-online.mjs
+        run: |
+          node scripts/test-firebase-online.mjs
+          node scripts/test-firebase-social.mjs
 
   deploy:
     needs: test
@@ -40,7 +46,8 @@ jobs:
       - name: Assemble the static site
         run: |
           mkdir _site
-          cp -r index.html styles.css icon.svg manifest.webmanifest js vendor _site/
+          cp -r index.html styles.css icon.svg manifest.webmanifest sw.js js vendor _site/
+          node scripts/make-precache.mjs _site
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

@@ -121,6 +121,9 @@ async function afterAuth(user) {
 
 export async function register(username, password) { await afterAuth(await backend.register(username, password)); }
 export async function login(username, password) { await afterAuth(await backend.login(username, password)); }
+export async function signInWithEmail(email, password) { await afterAuth(await backend.signInEmail(email, password)); }
+export async function registerWithEmail(email, password, username) { await afterAuth(await backend.registerEmail(email, password, username)); }
+export const sendPasswordReset = email => backend.resetPassword(email);
 export async function signInWithGoogle() { await afterAuth(await backend.signInGoogle()); }
 
 function clearLocalAccountData() { for (const key of SYNC_KEYS) storage.remove(key); }

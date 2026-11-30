@@ -141,6 +141,10 @@ export function mount(root) {
     const replay = new Chess(startFen);
     for (let i = 0; i < evals.length - 1; i++) {
       const move = verbose[i], before = replay.fen();
+      const pieceValue = { n: 3, b: 3, r: 5, q: 9 };
+      let heavy = 0;
+      for (const row of replay.board()) for (const piece of row) if (piece && pieceValue[piece.type]) heavy += pieceValue[piece.type];
+      const phase = i < 20 || isBook(sanMoves.slice(0, i + 1)) ? 'opening' : heavy <= 16 ? 'endgame' : 'middlegame';
       const materialBefore = materialFor(replay, move.color) - materialFor(replay, move.color === 'w' ? 'b' : 'w');
       replay.move(move.san);
       const uci = move.from + move.to + (move.promotion || '');
@@ -150,12 +154,13 @@ export function mount(root) {
       const materialAfter = materialFor(probe, move.color) - materialFor(probe, move.color === 'w' ? 'b' : 'w');
       const sacrifice = materialBefore - materialAfter >= 2 && !move.captured ? true : materialBefore - materialAfter >= 3;
       const { cls, loss } = classify({ before: evals[i], after: evals[i + 1], played: uci, mover: move.color, ply: i + 1, sanSoFar: sanMoves.slice(0, i + 1), sacrifice });
-      moves.push({ move, cls, loss, accuracy: moveAccuracy(loss), best: evals[i].best, evalAfter: evals[i + 1], fenBefore: before });
+      moves.push({ move, cls, loss, accuracy: moveAccuracy(loss), best: evals[i].best, evalAfter: evals[i + 1], fenBefore: before, phase });
     }
     const side = color => moves.filter(item => item.move.color === color);
     const accuracy = color => { const list = side(color); return list.length ? list.reduce((sum, item) => sum + item.accuracy, 0) / list.length : 0; };
     const counts = color => Object.fromEntries(ORDER.map(key => [key, side(color).filter(item => item.cls === key).length]));
-    results = { positions, evals, moves, accuracy: { w: accuracy('w'), b: accuracy('b') }, counts: { w: counts('w'), b: counts('b') } };
+    const phaseAccuracy = color => Object.fromEntries(['opening', 'middlegame', 'endgame'].map(phase => { const list = side(color).filter(item => item.phase === phase); return [phase, list.length ? list.reduce((sum, item) => sum + item.accuracy, 0) / list.length : null]; }));
+    results = { positions, evals, moves, accuracy: { w: accuracy('w'), b: accuracy('b') }, phases: { w: phaseAccuracy('w'), b: phaseAccuracy('b') }, counts: { w: counts('w'), b: counts('b') } };
     cursor = moves.length;
     renderResults();
     goto(0);
@@ -169,12 +174,13 @@ export function mount(root) {
     panel.innerHTML = `
       <div class="panel-title">Game Review</div>
       <div class="review-players"><div><span class="dot w"></span>${esc(headers.White || 'White')}<strong>${r.accuracy.w.toFixed(1)}</strong><small>Accuracy</small></div><div><span class="dot b"></span>${esc(headers.Black || 'Black')}<strong>${r.accuracy.b.toFixed(1)}</strong><small>Accuracy</small></div></div>
+      <div class="phase-table"><div></div><b>${esc(headers.White || 'White')}</b><b>${esc(headers.Black || 'Black')}</b>${['opening', 'middlegame', 'endgame'].map(phase => `<span>${phase[0].toUpperCase() + phase.slice(1)}</span><span>${r.phases.w[phase] == null ? '—' : r.phases.w[phase].toFixed(0)}</span><span>${r.phases.b[phase] == null ? '—' : r.phases.b[phase].toFixed(0)}</span>`).join('')}</div>
       ${opening ? `<div class="opening-line">${opening.eco} · ${esc(opening.name)}</div>` : ''}
       <div class="class-table">${ORDER.map(key => `<div class="class-row"><span class="class-icon" style="background:${CLASSES[key].color}">${CLASSES[key].icon}</span><span>${CLASSES[key].label}</span><b>${r.counts.w[key]}</b><b>${r.counts.b[key]}</b></div>`).join('')}</div>
       <div class="review-comment" id="comment"></div>
       <div class="move-list" id="moveList"></div>
       <div class="nav-controls"><button class="btn icon" data-act="first">⏮</button><button class="btn icon" data-act="prev">◀</button><button class="btn icon" data-act="next">▶</button><button class="btn icon" data-act="last">⏭</button></div>
-      <div class="controls"><button class="btn" data-act="flip">⇅ Flip</button><button class="btn" data-act="key">⚑ Next key moment</button><button class="btn" data-act="analyze">Analysis board</button><button class="btn" data-act="play">Play from here</button><button class="btn" data-act="again">Review another</button></div>
+      <div class="controls"><button class="btn" data-act="flip">⇅ Flip</button><button class="btn" data-act="key">⚑ Next key moment</button><button class="btn" data-act="analyze">Analysis board</button><button class="btn btn-green" data-act="retry">↻ Retry mistakes</button><button class="btn" data-act="play">Play from here</button><button class="btn" data-act="again">Review another</button></div>
       ${keyMoments.length ? `<div class="panel-subtitle">Key moments</div><div class="moments">${keyMoments.map(({ item, index }) => `<button class="moment" data-ply="${index + 1}"><span class="class-icon" style="background:${CLASSES[item.cls].color}">${CLASSES[item.cls].icon}</span>${Math.floor(index / 2) + 1}${item.move.color === 'w' ? '.' : '…'} ${esc(item.move.san)}<small>${CLASSES[item.cls].label}</small></button>`).join('')}</div>` : ''}`;
     const graph = evalGraph(r.evals.map(item => item.win), index => goto(index));
     const host = $('#graphHost', root);
@@ -193,8 +199,67 @@ export function mount(root) {
       else if (action === 'key') nextKey();
       else if (action === 'analyze') { sessionStorage.setItem('chess-next-analysis-pgn', pgnText()); location.hash = '#analysis'; }
       else if (action === 'play') playFromHere();
+      else if (action === 'retry') startRetry();
       else if (action === 'again') { host.replaceChildren(); results = null; showInput(); }
     };
+  }
+
+  // ---------- "learn from your mistakes": find the better move ----------
+  function startRetry() {
+    const colors = headers.White && headers.Black && userColor ? [userColor] : ['w', 'b'];
+    const items = results.moves.filter(item => ['inaccuracy', 'mistake', 'blunder'].includes(item.cls) && item.best && colors.includes(item.move.color));
+    if (!items.length) { toast('No mistakes to retry — nicely played!'); return; }
+    let index = 0, solved = 0, tries = 0, finished = false;
+    const saved = panel.innerHTML;
+    const show = () => {
+      const item = items[index], game = new Chess(item.fenBefore);
+      tries = 0; finished = false;
+      board.setOrientation(item.move.color);
+      board.setPosition(game);
+      board.setEngineArrows([]);
+      board.setHints([]);
+      board.options.onMove = attempt;
+      board.setInteractive(true);
+      evalBar.set(results.evals[results.moves.indexOf(item)].cp, results.evals[results.moves.indexOf(item)].text, board.orientation);
+      panel.innerHTML = `<div class="panel-title">Retry mistakes <span class="tag">${index + 1} / ${items.length}</span></div>
+        <p>You played <b>${esc(item.move.san)}</b> (${CLASSES[item.cls].label.toLowerCase()}). Find a better move for ${item.move.color === 'w' ? 'White' : 'Black'}.</p>
+        <div class="status" id="retryStatus"></div>
+        <div class="controls"><button class="btn" id="retryHint">💡 Hint</button><button class="btn" id="retryShow">Show answer</button><button class="btn btn-green" id="retryNext" disabled>${index === items.length - 1 ? 'Finish' : 'Next →'}</button><button class="btn" id="retryExit">Exit</button></div>`;
+      $('#retryHint', panel).onclick = () => board.setHints([item.best.slice(0, 2)]);
+      $('#retryShow', panel).onclick = () => reveal(false);
+      $('#retryNext', panel).onclick = () => { index++; if (index >= items.length) done(); else show(); };
+      $('#retryExit', panel).onclick = exit;
+    };
+    const attempt = ({ from, to, promotion }) => {
+      const item = items[index];
+      if (finished) return;
+      const uci = from + to + (promotion || '');
+      if (uci === item.best || (uci.slice(0, 4) === item.best.slice(0, 4) && !item.best[4])) { solved++; reveal(true); return; }
+      tries++;
+      play('illegal');
+      board.setPosition(new Chess(item.fenBefore));
+      $('#retryStatus', panel).innerHTML = `<span class="bad">Not the engine’s choice — try again${tries >= 2 ? ' or use the hint' : ''}.</span>`;
+    };
+    const reveal = correct => {
+      const item = items[index], game = new Chess(item.fenBefore);
+      const made = game.move({ from: item.best.slice(0, 2), to: item.best.slice(2, 4), promotion: item.best[4] });
+      finished = true;
+      board.setInteractive(false);
+      board.setHints([]);
+      board.setPosition(game, { lastMove: { from: made.from, to: made.to }, animate: true });
+      play(correct ? 'win' : soundForMove(made, game));
+      $('#retryStatus', panel).innerHTML = correct ? `<span class="good">✔ ${esc(made.san)} — that’s the best move.</span>` : `The best move was <b>${esc(made.san)}</b>.`;
+      $('#retryNext', panel).disabled = false;
+    };
+    const exit = () => { board.options.onMove = undefined; board.setInteractive(false); renderResults(); goto(cursor); };
+    const done = () => {
+      board.setInteractive(false);
+      panel.innerHTML = `<div class="result-card"><h3>Done!</h3><p>You found the better move in ${solved} of ${items.length} positions.</p><div class="result-actions"><button class="btn" id="retryAgain">Try again</button><button class="btn btn-green" id="retryBack">Back to review</button></div></div>`;
+      $('#retryAgain', panel).onclick = startRetry;
+      $('#retryBack', panel).onclick = exit;
+    };
+    void saved;
+    show();
   }
 
   const pgnText = () => { const game = new Chess(startFen); for (const move of verbose) game.move(move.san); return game.pgn(); };

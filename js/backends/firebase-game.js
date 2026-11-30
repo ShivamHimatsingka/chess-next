@@ -1,6 +1,8 @@
 // Pure game-state helpers for the Firestore online backend (no network, no DOM), so they can be unit-tested.
 import { Chess } from '../../vendor/chess.js';
 
+export const DAY_MS = 86400000;
+
 /**
  * Remaining time for each side, derived only from move timestamps so that every client agrees.
  * Same rules as GameSession: clocks start after both sides have moved once; increment is added from the third ply on.
@@ -53,6 +55,9 @@ export function snapshotFromGame(id, data, uid, nowMs) {
     turn: chess.turn(),
     result: data.result || null,
     drawOffer: data.drawOffer || null,
+    takebackOffer: data.takebackOffer || null,
+    daily: data.daily || null,
+    deadline: data.daily && !over ? (moves.length ? moves[moves.length - 1].t : data.created || nowMs) + data.daily * DAY_MS : null,
     rated: Boolean(data.rated),
     players: { w: publicPlayer(data.white), b: publicPlayer(data.black) },
     rematch: data.rematch || null,

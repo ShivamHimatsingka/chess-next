@@ -11,6 +11,7 @@ This takes about 10 minutes and costs nothing.
 ## 2. Enable Google sign-in
 1. **Build → Authentication → Get started**.
 2. **Sign-in method → Google → Enable**, pick a support email, **Save**.
+   Optional: also enable **Email/Password** here if you want people to sign up with an email address.
 3. **Settings → Authorized domains → Add domain**: add your site's host, e.g. `shivamhimatsingka.github.io`. (`localhost` is already there for local testing.)
 
 ## 3. Create the database
@@ -31,7 +32,8 @@ In <https://console.cloud.google.com/apis/credentials> open the **Browser key** 
 
 ## What you get
 - **Sign in with Google** (name and photo only); progress, settings, piece set, lessons and games sync across devices and merge on first sign-in.
-- **Online play:** matchmaking by time control, friend links and codes, rematch, chat, draws, resign, premoves, clocks.
+- **Online play:** matchmaking by time control, friend links and codes, rematch, chat, draws, takeback requests, resign, premoves, clocks.
+- **Friends:** requests, direct messages, online status, live or daily (days-per-move) challenges, a **Live** page to spectate games in progress.
 - **Ratings and a leaderboard** (bullet, blitz, rapid) for rated games between signed-in players.
 
 ## Be aware of (honest limits)
@@ -42,6 +44,7 @@ In <https://console.cloud.google.com/apis/credentials> open the **Browser key** 
   A determined cheater could tamper with their own rating or stall games, so treat ratings as friendly, not official.
 - Games are visible to any signed-in user (needed for matchmaking). Chat is visible only to the two players.
 - A game whose both players close their tabs stays "active" until someone returns; the clock then decides it.
+- Daily games have no push or email notifications (a static site can't send them): players see "Your move" when they open Friends.
 - Free-plan quotas (Spark): 50k reads and 20k writes per day. Each move is one write, so this comfortably covers hundreds of games a day.
 - Firestore security rules and indexes could not be exercised against a live project while building this (no emulator available). The client logic is covered by tests (`node scripts/test-firebase-online.mjs`, `node scripts/test-firebase-game.mjs`) running against an in-memory fake of Firestore. If a Firebase rule rejects something in practice, the browser console shows `Missing or insufficient permissions`: send me that line and I'll adjust the rules.
 

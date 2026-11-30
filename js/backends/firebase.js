@@ -2,6 +2,15 @@
 // Loads the Firebase web SDK straight from Google's CDN (no build step). See FIREBASE_SETUP.md.
 const SDK = 'https://www.gstatic.com/firebasejs/10.14.1';
 
+const AUTH_ERRORS = {
+  'auth/invalid-credential': 'Wrong email or password.', 'auth/wrong-password': 'Wrong email or password.', 'auth/user-not-found': 'Wrong email or password.',
+  'auth/email-already-in-use': 'An account with that email already exists. Try signing in.', 'auth/weak-password': 'Password must be at least 6 characters.',
+  'auth/invalid-email': 'That email address does not look right.', 'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
+  'auth/operation-not-allowed': 'Email sign-in is not enabled for this site yet (Firebase → Authentication → Sign-in method → Email/Password).',
+  'auth/network-request-failed': 'Network problem. Check your connection.',
+};
+const friendlyAuthError = error => AUTH_ERRORS[error.code] || error.message || 'Sign-in failed.';
+
 const sanitizeUsername = (raw, fallback) => {
   const base = String(raw || '').normalize('NFKD').replace(/[^\w ]/g, '').trim().replace(/\s+/g, '_').slice(0, 20);
   return base.length >= 3 ? base : `${fallback}`;
@@ -36,7 +45,7 @@ export async function createFirebaseBackend(config) {
 
   const backend = {
     kind: 'firebase',
-    features: { password: false, google: true, online: true, username: true },
+    features: { password: false, google: true, email: true, online: true, username: true, social: true },
     ctx: { app, auth, db, fs },
 
     async me() {
@@ -55,6 +64,32 @@ export async function createFirebaseBackend(config) {
         throw new Error(error.message || 'Sign-in failed.');
       }
     },
+
+    /** Email + password accounts (enable the Email/Password provider in Firebase Authentication). */
+    async registerEmail(email, password, username) {
+      const clean = String(username || '').trim();
+      if (!/^[A-Za-z0-9_]{3,20}$/.test(clean)) throw new Error('Username must be 3–20 letters, numbers or underscores.');
+      try {
+        const result = await authMod.createUserWithEmailAndPassword(auth, email, password);
+        await fs.setDoc(userRef(result.user.uid), { username: clean, photoURL: null, created: Date.now(), ratings: {} });
+        return toUser(result.user.uid, { username: clean, created: Date.now(), ratings: {} });
+      } catch (error) { throw new Error(friendlyAuthError(error)); }
+    },
+
+    async signInEmail(email, password) {
+      try {
+        const result = await authMod.signInWithEmailAndPassword(auth, email, password);
+        return ensureProfile(result.user);
+      } catch (error) { throw new Error(friendlyAuthError(error)); }
+    },
+
+    async resetPassword(email) {
+      try { await authMod.sendPasswordResetEmail(auth, email); } catch (error) { throw new Error(friendlyAuthError(error)); }
+    },
+
+    /** How the current user signed in: 'google' | 'password'. */
+    authMethod() { return auth.currentUser?.providerData?.[0]?.providerId === 'password' ? 'password' : 'google'; },
+    userEmail() { return auth.currentUser?.email || null; },
 
     async logout() { await authMod.signOut(auth); },
 
@@ -83,9 +118,12 @@ export async function createFirebaseBackend(config) {
       return { username: clean };
     },
 
-    async deleteAccount() {
+    async deleteAccount(password) {
       const user = auth.currentUser;
-      try { await authMod.reauthenticateWithPopup(user, new authMod.GoogleAuthProvider()); } catch { throw new Error('Please confirm with Google to delete your account.'); }
+      try {
+        if (backend.authMethod() === 'password') await authMod.reauthenticateWithCredential(user, authMod.EmailAuthProvider.credential(user.email, password || ''));
+        else await authMod.reauthenticateWithPopup(user, new authMod.GoogleAuthProvider());
+      } catch { throw new Error(backend.authMethod() === 'password' ? 'That password is not correct.' : 'Please confirm with Google to delete your account.'); }
       await fs.deleteDoc(dataRef(user.uid)).catch(() => {});
       await fs.deleteDoc(userRef(user.uid)).catch(() => {});
       await authMod.deleteUser(user);

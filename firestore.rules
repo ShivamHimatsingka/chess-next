@@ -38,6 +38,39 @@ service cloud.firestore {
       }
     }
 
+    // ---- friends: each user's list; either side can delete; the accepter writes both entries ----
+    match /users/{uid}/friends/{friendUid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid)
+                    || (signedIn() && request.auth.uid == friendUid
+                        && getAfter(/databases/$(database)/documents/friendRequests/$(uid + '_' + friendUid)).data.status == 'accepted');
+      allow delete: if isOwner(uid) || (signedIn() && request.auth.uid == friendUid);
+    }
+
+    match /friendRequests/{requestId} {
+      allow read: if signedIn() && (resource.data.from.uid == request.auth.uid || resource.data.to == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.from.uid == request.auth.uid
+                    && requestId == request.auth.uid + '_' + request.resource.data.to
+                    && request.resource.data.status == 'pending';
+      allow update: if signedIn() && resource.data.to == request.auth.uid && request.resource.data.status == 'accepted';
+      allow delete: if signedIn() && (resource.data.from.uid == request.auth.uid || resource.data.to == request.auth.uid);
+    }
+
+    // ---- direct messages between two users (document id = the two uids, sorted, joined by "_") ----
+    match /dm/{pairId}/messages/{messageId} {
+      allow read: if signedIn() && request.auth.uid in pairId.split('_');
+      allow create: if signedIn() && request.auth.uid in pairId.split('_')
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.text is string && request.resource.data.text.size() <= 500;
+    }
+
+    // ---- game invites ----
+    match /invites/{inviteId} {
+      allow read: if signedIn() && (resource.data.to == request.auth.uid || resource.data.from.uid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.from.uid == request.auth.uid;
+      allow delete: if signedIn() && (resource.data.to == request.auth.uid || resource.data.from.uid == request.auth.uid);
+    }
+
     // ---- matchmaking: one seek per user ----
     match /seeks/{uid} {
       allow read: if signedIn();
@@ -62,6 +95,14 @@ service cloud.firestore {
           && (
             // anything except the move list (draw offers, results, rematch, rating changes)
             request.resource.data.moves == resource.data.moves
+            ||
+            // takeback: the opponent of the requester removes the last one or two plies and clears the request
+            (resource.data.get('takebackOffer', null) != null
+              && request.resource.data.get('takebackOffer', null) == null
+              && request.auth.uid != resource.data.players[resource.data.takebackOffer == 'w' ? 0 : 1]
+              && request.resource.data.moves.size() < resource.data.moves.size()
+              && resource.data.moves.size() - request.resource.data.moves.size() <= 2
+              && request.resource.data.moves == resource.data.moves[0:request.resource.data.moves.size()])
             ||
             // exactly one new move, appended by the player whose turn it is
             (request.resource.data.moves.size() == resource.data.moves.size() + 1

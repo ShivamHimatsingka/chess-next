@@ -24,12 +24,13 @@ The app picks its backend automatically: Firebase if `js/firebase-config.js` is 
 ## Features
 See [FEATURES.md](FEATURES.md) for an honest comparison with large commercial chess sites (what is built, partial, or not possible here).
 
-- **Play:** online matchmaking, friend links, custom time controls, premoves, rematch, chat, draw/resign/abort; 12 computer opponents; pass-and-play
+- **Play:** online matchmaking, friend links, custom time controls, premoves, rematch, chat, draw/resign/abort/takeback requests; **daily (correspondence) games**; 12 computer opponents; pass-and-play
+- **Social (Firebase):** friends, requests, direct messages, invites, spectate live games
 - **Learn:** 32 interactive lessons in 5 courses, each position checked against Stockfish (`node scripts/verify-lessons.mjs`)
-- **Improve:** game review (Brilliant…Blunder, accuracy, eval graph), analysis board with live engine lines, **master-games opening explorer and endgame tablebase** (live from Lichess), puzzles (daily / practice / Rush), opening trainer, vision trainer
+- **Improve:** game review (Brilliant…Blunder, accuracy per phase, eval graph, retry your mistakes), analysis board with **move variations**, analysis board with live engine lines, **master-games opening explorer and endgame tablebase** (live from Lichess), puzzles (daily / practice by theme / Rush), opening trainer, vision trainer
 - **Make it yours:** 9 original SVG piece sets, 6 board themes, light/dark, sounds
 - **Track:** ratings per category, game history with import/export, badges, leaderboard, local tournament manager
-- **Mobile:** responsive layout with bottom navigation, touch drag-and-drop, installable to the home screen
+- **Mobile and offline:** responsive layout with bottom navigation, touch drag-and-drop, installable to the home screen, works offline via a service worker
 
 ## Layout
 
@@ -48,7 +49,10 @@ See [FEATURES.md](FEATURES.md) for an honest comparison with large commercial ch
 ```sh
 node scripts/verify-lessons.mjs          # lesson positions and answers vs Stockfish
 node scripts/test-firebase-game.mjs      # clocks, results, Elo helpers
-node scripts/test-firebase-online.mjs    # matchmaking, moves, ratings, flags… on a fake Firestore
+node scripts/test-firebase-online.mjs    # matchmaking, moves, takebacks, ratings, flags… on a fake Firestore
+node scripts/test-firebase-social.mjs    # friends, messages, invites, daily games, spectating
+node scripts/test-movetree.mjs           # analysis variation tree
+node scripts/test-sw.mjs                 # service worker caching logic
 ```
 
 ## Honest limits
