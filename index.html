@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <meta name="theme-color" content="#262421" />
+  <meta name="description" content="CHESS NEXT — play, learn and review chess in your browser." />
+  <title>CHESS NEXT</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%2381b64c'/><text x='50' y='74' font-size='68' text-anchor='middle' fill='white'>♞</text></svg>" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#home" aria-label="CHESS NEXT home"><span class="brand-mark">♞</span><span class="brand-name">CHESS<b>NEXT</b></span></a>
+      <label class="nav-search"><input id="navSearch" type="search" placeholder="Search menu  ( / )" aria-label="Search menu"/></label>
+      <nav class="nav" aria-label="Main">
+        <a class="nav-item" data-route="play" href="#play"><span class="ico">♟</span>Play</a>
+        <a class="nav-item" data-route="puzzles" href="#puzzles"><span class="ico">🧩</span>Puzzles</a>
+        <a class="nav-item" data-route="learn" href="#learn"><span class="ico">🎓</span>Learn</a>
+        <a class="nav-item" data-route="openings" href="#openings"><span class="ico">📖</span>Openings</a>
+        <a class="nav-item" data-route="vision" href="#vision"><span class="ico">👁</span>Vision</a>
+        <a class="nav-item" data-route="analysis" href="#analysis"><span class="ico">🔬</span>Analysis</a>
+        <a class="nav-item" data-route="review" href="#review"><span class="ico">📊</span>Game Review</a>
+        <a class="nav-item" data-route="history" href="#history"><span class="ico">🗂</span>History</a>
+        <a class="nav-item" data-route="tournaments" href="#tournaments"><span class="ico">🏆</span>Tournaments</a>
+        <a class="nav-item" data-route="news" href="#news"><span class="ico">📰</span>News</a>
+        <a class="nav-item" data-route="profile" href="#profile"><span class="ico">👤</span>Profile</a>
+        <a class="nav-item" data-route="settings" href="#settings"><span class="ico">⚙</span>Settings</a>
+      </nav>
+      <div class="sidebar-foot"><div class="account-box" id="accountChip"></div><span class="online-count" id="onlineCount"></span><button class="btn small" id="themeToggle" aria-label="Toggle light and dark appearance">◐ Appearance</button></div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><button class="btn icon" id="menuToggle" aria-label="Open menu">☰</button><a class="brand mobile-brand" href="#home">♞ CHESS NEXT</a></header>
+      <div class="view" id="view"></div>
+    </main>
+  </div>
+  <nav class="bottom-nav" aria-label="Quick navigation">
+    <a data-route="play" href="#play"><span>♟</span>Play</a>
+    <a data-route="puzzles" href="#puzzles"><span>🧩</span>Puzzles</a>
+    <a data-route="learn" href="#learn"><span>🎓</span>Learn</a>
+    <a data-route="review" href="#review"><span>📊</span>Review</a>
+    <button id="moreBtn" aria-label="More"><span>☰</span>More</button>
+  </nav>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

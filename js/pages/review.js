@@ -1,0 +1,283 @@
+// Game review: Stockfish evaluates every position, then each move gets a quality label
+// (Brilliant … Blunder), per-side accuracy, an evaluation graph and key moments.
+import { Chess } from '../../vendor/chess.js';
+import { Board } from '../board.js';
+import { getEngine, whiteCp, winPercent, formatScore } from '../engine.js';
+import { isBook, detectOpening } from '../openings.js';
+import { PIECE_VALUE } from '../game.js';
+import { play, soundForMove } from '../sound.js';
+import { readGames, settings } from '../store.js';
+import { createEvalBar, evalGraph } from '../ui.js';
+import { $, $$, esc, toast, modal } from '../util.js';
+import { goPlay } from '../launch.js';
+
+const CLASSES = {
+  brilliant: { label: 'Brilliant', icon: '!!', color: '#26c2a3' },
+  great: { label: 'Great', icon: '!', color: '#5c8bb0' },
+  best: { label: 'Best', icon: '★', color: '#81b64c' },
+  excellent: { label: 'Excellent', icon: '👍', color: '#81b64c' },
+  good: { label: 'Good', icon: '✓', color: '#95b776' },
+  book: { label: 'Book', icon: '📖', color: '#a88865' },
+  inaccuracy: { label: 'Inaccuracy', icon: '?!', color: '#f7c631' },
+  mistake: { label: 'Mistake', icon: '?', color: '#e58f2a' },
+  blunder: { label: 'Blunder', icon: '??', color: '#ca3431' },
+};
+const ORDER = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'blunder'];
+const DEPTH = 14; // shallower searches miss forced mates and mislabel winning moves
+
+const materialFor = (game, color) => game.board().flat().reduce((sum, piece) => sum + (piece && piece.color === color ? PIECE_VALUE[piece.type] : 0), 0);
+
+/** Accuracy (0-100) of a single move from the win-percentage lost. */
+export const moveAccuracy = loss => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
+
+/** Classify move `i` given evaluations of the positions before and after it. */
+export function classify({ before, after, played, mover, ply, sanSoFar, sacrifice }) {
+  const winBefore = mover === 'w' ? before.win : 100 - before.win;
+  const winAfter = mover === 'w' ? after.win : 100 - after.win;
+  const loss = Math.max(0, winBefore - winAfter);
+  const isBest = before.best && played === before.best;
+  if (ply <= 24 && isBook(sanSoFar)) return { cls: 'book', loss };
+  if (isBest && sacrifice && winAfter >= 45 && winBefore < 92 && loss < 3) return { cls: 'brilliant', loss };
+  if (isBest && before.secondWin != null) {
+    const secondMover = mover === 'w' ? before.secondWin : 100 - before.secondWin;
+    if (winBefore - secondMover >= 14 && winBefore < 96) return { cls: 'great', loss };
+  }
+  if (isBest || loss < 0.5) return { cls: 'best', loss };
+  if (loss < 2.5) return { cls: 'excellent', loss };
+  if (loss < 6) return { cls: 'good', loss };
+  if (loss < 12) return { cls: 'inaccuracy', loss };
+  if (loss < 22) return { cls: 'mistake', loss };
+  return { cls: 'blunder', loss };
+}
+
+export function mount(root) {
+  let alive = true, results = null, cursor = 0, cancelled = false, startFen = null, sanMoves = [], verbose = [];
+  const engine = getEngine('review');
+
+  root.innerHTML = `
+    <div class="game-layout analysis">
+      <section class="board-col">
+        <div class="board-with-eval"><div id="evalBar"></div><div class="board-holder"><div id="board"></div></div></div>
+        <div id="graphHost"></div>
+      </section>
+      <aside class="side-col card" id="panel"></aside>
+    </div>`;
+  const panel = $('#panel', root);
+  const evalBar = createEvalBar($('#evalBar', root));
+  const board = new Board($('#board', root), { interactive: false });
+  board.setPosition(new Chess());
+  let userColor = 'w';
+
+  function showInput(message = '') {
+    const games = readGames().slice(0, 12);
+    panel.innerHTML = `
+      <div class="panel-title">Game Review</div>
+      <p class="muted">Paste a PGN or pick one of your saved games. Every move is checked by Stockfish.</p>
+      <textarea id="pgnText" placeholder="[Event &quot;Casual game&quot;]&#10;1. e4 e5 2. Nf3 Nc6 …"></textarea>
+      <div class="controls"><button class="btn btn-green" id="startReview">Review game</button><input type="file" id="pgnFile" accept=".pgn,.txt" hidden/><button class="btn" id="pickFile">Open file…</button></div>
+      <div class="bad" id="reviewError">${esc(message)}</div>
+      <div class="panel-subtitle">Recent games</div>
+      <div class="game-picks">${games.length ? games.map(game => `<button class="game-pick" data-id="${game.id}"><span>${esc(game.white)} vs ${esc(game.black)}</span><span class="result">${esc(game.result)}</span></button>`).join('') : '<div class="muted">No saved games yet — finished games appear here.</div>'}</div>`;
+    $('#startReview', panel).addEventListener('click', () => begin($('#pgnText', panel).value));
+    $('#pickFile', panel).addEventListener('click', () => $('#pgnFile', panel).click());
+    $('#pgnFile', panel).addEventListener('change', async event => { const file = event.target.files[0]; if (file) $('#pgnText', panel).value = await file.text(); });
+    $$('.game-pick', panel).forEach(button => button.addEventListener('click', () => {
+      const record = games.find(game => game.id === button.dataset.id);
+      if (record) { userColor = record.userColor || 'w'; begin(record.pgn); }
+    }));
+  }
+
+  async function begin(text) {
+    text = (text || '').trim();
+    if (!text) { showInput('Paste a PGN first.'); return; }
+    const source = new Chess();
+    try { source.loadPgn(text); } catch (error) { showInput(`Could not read that PGN: ${error.message}`); return; }
+    verbose = source.history({ verbose: true });
+    if (!verbose.length) { showInput('That game has no moves.'); return; }
+    startFen = source.getHeaders().FEN || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    sanMoves = verbose.map(move => move.san);
+    headers = source.getHeaders();
+    results = null;
+    cancelled = false;
+    board.setOrientation(userColor);
+    await analyzeAll();
+  }
+  let headers = {};
+
+  async function analyzeAll() {
+    const game = new Chess(startFen);
+    const positions = [{ fen: game.fen(), game: game.isGameOver() }];
+    const capped = verbose.slice(0, 120);
+    for (const move of capped) { game.move(move.san); positions.push({ fen: game.fen() }); }
+    const evals = [];
+    panel.innerHTML = `<div class="panel-title">Reviewing…</div><div class="progress"><i id="bar"></i></div><div class="muted" id="progressText">Starting engine…</div><div class="controls"><button class="btn" id="cancelReview">Stop</button></div>`;
+    $('#cancelReview', panel).addEventListener('click', () => { cancelled = true; engine.stop(); });
+    try {
+      for (let i = 0; i < positions.length && alive && !cancelled; i++) {
+        const chess = new Chess(positions[i].fen);
+        if (chess.isCheckmate()) { evals.push({ win: chess.turn() === 'w' ? 0 : 100, cp: chess.turn() === 'w' ? -10000 : 10000, best: null, secondWin: null, text: 'M0' }); }
+        else if (chess.isGameOver()) { evals.push({ win: 50, cp: 0, best: null, secondWin: null, text: '0.0' }); }
+        else {
+          const result = await engine.analyze(positions[i].fen, { depth: DEPTH, multiPV: 2 });
+          if (result.cancelled || !alive) { if (!alive) return; break; }
+          const top = result.lines[0], second = result.lines[1];
+          const cp = whiteCp(top, positions[i].fen);
+          evals.push({ cp, win: winPercent(cp), best: result.bestmove, secondWin: second ? winPercent(whiteCp(second, positions[i].fen)) : null, text: formatScore(top, positions[i].fen), line: top });
+        }
+        const bar = $('#bar', panel);
+        if (bar) { bar.style.width = `${((i + 1) / positions.length) * 100}%`; $('#progressText', panel).textContent = `Analyzed position ${i + 1} of ${positions.length}`; }
+      }
+    } catch (error) {
+      showInput(`The engine could not finish: ${error.message}`);
+      return;
+    }
+    if (!alive) return;
+    if (evals.length < 2) { showInput('Review stopped before any moves were analyzed.'); return; }
+    finalize(positions, evals);
+  }
+
+  function finalize(positions, evals) {
+    const moves = [];
+    const replay = new Chess(startFen);
+    for (let i = 0; i < evals.length - 1; i++) {
+      const move = verbose[i], before = replay.fen();
+      const materialBefore = materialFor(replay, move.color) - materialFor(replay, move.color === 'w' ? 'b' : 'w');
+      replay.move(move.san);
+      const uci = move.from + move.to + (move.promotion || '');
+      // Sacrifice test: two plies later (after the reply), has the mover lost material relative to before?
+      const probe = new Chess(startFen);
+      for (let k = 0; k <= Math.min(i + 1, verbose.length - 1); k++) probe.move(verbose[k].san);
+      const materialAfter = materialFor(probe, move.color) - materialFor(probe, move.color === 'w' ? 'b' : 'w');
+      const sacrifice = materialBefore - materialAfter >= 2 && !move.captured ? true : materialBefore - materialAfter >= 3;
+      const { cls, loss } = classify({ before: evals[i], after: evals[i + 1], played: uci, mover: move.color, ply: i + 1, sanSoFar: sanMoves.slice(0, i + 1), sacrifice });
+      moves.push({ move, cls, loss, accuracy: moveAccuracy(loss), best: evals[i].best, evalAfter: evals[i + 1], fenBefore: before });
+    }
+    const side = color => moves.filter(item => item.move.color === color);
+    const accuracy = color => { const list = side(color); return list.length ? list.reduce((sum, item) => sum + item.accuracy, 0) / list.length : 0; };
+    const counts = color => Object.fromEntries(ORDER.map(key => [key, side(color).filter(item => item.cls === key).length]));
+    results = { positions, evals, moves, accuracy: { w: accuracy('w'), b: accuracy('b') }, counts: { w: counts('w'), b: counts('b') } };
+    cursor = moves.length;
+    renderResults();
+    goto(0);
+    play('notify');
+  }
+
+  function renderResults() {
+    const r = results;
+    const opening = detectOpening(sanMoves);
+    const keyMoments = r.moves.map((item, index) => ({ item, index })).filter(({ item }) => ['blunder', 'mistake', 'brilliant', 'great'].includes(item.cls)).slice(0, 14);
+    panel.innerHTML = `
+      <div class="panel-title">Game Review</div>
+      <div class="review-players"><div><span class="dot w"></span>${esc(headers.White || 'White')}<strong>${r.accuracy.w.toFixed(1)}</strong><small>Accuracy</small></div><div><span class="dot b"></span>${esc(headers.Black || 'Black')}<strong>${r.accuracy.b.toFixed(1)}</strong><small>Accuracy</small></div></div>
+      ${opening ? `<div class="opening-line">${opening.eco} · ${esc(opening.name)}</div>` : ''}
+      <div class="class-table">${ORDER.map(key => `<div class="class-row"><span class="class-icon" style="background:${CLASSES[key].color}">${CLASSES[key].icon}</span><span>${CLASSES[key].label}</span><b>${r.counts.w[key]}</b><b>${r.counts.b[key]}</b></div>`).join('')}</div>
+      <div class="review-comment" id="comment"></div>
+      <div class="move-list" id="moveList"></div>
+      <div class="nav-controls"><button class="btn icon" data-act="first">⏮</button><button class="btn icon" data-act="prev">◀</button><button class="btn icon" data-act="next">▶</button><button class="btn icon" data-act="last">⏭</button></div>
+      <div class="controls"><button class="btn" data-act="flip">⇅ Flip</button><button class="btn" data-act="key">⚑ Next key moment</button><button class="btn" data-act="analyze">Analysis board</button><button class="btn" data-act="play">Play from here</button><button class="btn" data-act="again">Review another</button></div>
+      ${keyMoments.length ? `<div class="panel-subtitle">Key moments</div><div class="moments">${keyMoments.map(({ item, index }) => `<button class="moment" data-ply="${index + 1}"><span class="class-icon" style="background:${CLASSES[item.cls].color}">${CLASSES[item.cls].icon}</span>${Math.floor(index / 2) + 1}${item.move.color === 'w' ? '.' : '…'} ${esc(item.move.san)}<small>${CLASSES[item.cls].label}</small></button>`).join('')}</div>` : ''}`;
+    const graph = evalGraph(r.evals.map(item => item.win), index => goto(index));
+    const host = $('#graphHost', root);
+    host.replaceChildren(graph);
+    results.graph = graph;
+    renderList();
+    panel.onclick = event => {
+      const ply = event.target.closest('[data-ply]');
+      if (ply) { goto(Number(ply.dataset.ply)); return; }
+      const action = event.target.closest('[data-act]')?.dataset.act;
+      if (action === 'first') goto(0);
+      else if (action === 'prev') goto(cursor - 1);
+      else if (action === 'next') goto(cursor + 1);
+      else if (action === 'last') goto(results.moves.length);
+      else if (action === 'flip') board.flip();
+      else if (action === 'key') nextKey();
+      else if (action === 'analyze') { sessionStorage.setItem('chess-next-analysis-pgn', pgnText()); location.hash = '#analysis'; }
+      else if (action === 'play') playFromHere();
+      else if (action === 'again') { host.replaceChildren(); results = null; showInput(); }
+    };
+  }
+
+  const pgnText = () => { const game = new Chess(startFen); for (const move of verbose) game.move(move.san); return game.pgn(); };
+
+  function playFromHere() {
+    const game = new Chess(startFen);
+    for (let i = 0; i < cursor; i++) game.move(verbose[i].san);
+    if (game.isGameOver()) { toast('That position is a finished game'); return; }
+    goPlay({ mode: 'bot', fen: game.fen(), color: game.turn(), bot: 'sofia', tc: [0, 0] });
+  }
+
+  function renderList() {
+    const list = $('#moveList', panel);
+    let out = '';
+    for (let i = 0; i < results.moves.length; i += 2) {
+      const cell = index => {
+        const item = results.moves[index];
+        if (!item) return '<span></span>';
+        const info = CLASSES[item.cls];
+        const showIcon = !['best', 'excellent', 'good', 'book'].includes(item.cls) || item.cls === 'book';
+        return `<button data-ply="${index + 1}" class="${cursor === index + 1 ? 'current' : ''}">${esc(item.move.san)}${showIcon ? `<i class="mini-icon" style="background:${info.color}">${info.icon}</i>` : ''}</button>`;
+      };
+      out += `<div class="move-row"><span class="num">${i / 2 + 1}.</span>${cell(i)}${cell(i + 1)}</div>`;
+    }
+    list.innerHTML = out;
+    list.querySelector('.current')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function nextKey() {
+    const interesting = results.moves.map((item, index) => ({ item, index })).filter(({ item }) => ['blunder', 'mistake', 'brilliant', 'great'].includes(item.cls));
+    const next = interesting.find(({ index }) => index + 1 > cursor) || interesting[0];
+    if (next) goto(next.index + 1); else toast('No key moments in this game');
+  }
+
+  function goto(ply) {
+    if (!results) return;
+    ply = Math.max(0, Math.min(results.moves.length, ply));
+    const step = Math.abs(ply - cursor) === 1;
+    cursor = ply;
+    const game = new Chess(startFen);
+    for (let i = 0; i < ply; i++) game.move(verbose[i].san);
+    const item = results.moves[ply - 1];
+    board.setPosition(game, { lastMove: item ? { from: item.move.from, to: item.move.to } : null, animate: step });
+    if (item) play(soundForMove(item.move, game));
+    const evaluation = results.evals[ply];
+    evalBar.set(evaluation.cp, evaluation.text, board.orientation);
+    results.graph?.setCursor(ply);
+    // Best-move arrow shows what you should have played instead of a non-best move.
+    const arrows = [];
+    if (item && settings.bestMoveArrows && item.best && !['best', 'great', 'brilliant', 'book'].includes(item.cls)) arrows.push({ from: item.best.slice(0, 2), to: item.best.slice(2, 4), color: 3, opacity: 0.85 });
+    board.setEngineArrows(arrows);
+    const comment = $('#comment', panel);
+    if (comment) comment.innerHTML = describe(item, ply);
+    renderList();
+  }
+
+  function describe(item, ply) {
+    if (!item) return '<span class="muted">Start of the game. Use ← → to step through.</span>';
+    const info = CLASSES[item.cls], number = `${Math.floor((ply - 1) / 2) + 1}${item.move.color === 'w' ? '.' : '…'}`;
+    let text = `<span class="class-icon" style="background:${info.color}">${info.icon}</span><b>${number} ${esc(item.move.san)}</b> is ${/^[aeiou]/i.test(info.label) ? 'an' : 'a'} ${info.label.toLowerCase()} <span class="muted">(${item.evalAfter.text})</span>`;
+    if (['inaccuracy', 'mistake', 'blunder'].includes(item.cls) && item.best) {
+      let bestSan = item.best;
+      try { const g = new Chess(item.fenBefore); bestSan = g.move({ from: item.best.slice(0, 2), to: item.best.slice(2, 4), promotion: item.best[4] }).san; } catch { /* keep uci */ }
+      text += `<div class="best-was">Best was <b>${esc(bestSan)}</b></div>`;
+    }
+    return text;
+  }
+
+  const onKey = event => {
+    if (!results || ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+    if (event.key === 'ArrowLeft') { goto(cursor - 1); event.preventDefault(); }
+    else if (event.key === 'ArrowRight') { goto(cursor + 1); event.preventDefault(); }
+    else if (event.key === 'ArrowUp') { goto(0); event.preventDefault(); }
+    else if (event.key === 'ArrowDown') { goto(results.moves.length); event.preventDefault(); }
+  };
+  document.addEventListener('keydown', onKey);
+
+  const handoff = sessionStorage.getItem('chess-next-review-pgn');
+  if (handoff) {
+    sessionStorage.removeItem('chess-next-review-pgn');
+    userColor = sessionStorage.getItem('chess-next-review-color') || 'w';
+    begin(handoff);
+  } else showInput();
+
+  return () => { alive = false; engine.stop(); board.destroy(); document.removeEventListener('keydown', onKey); };
+}
