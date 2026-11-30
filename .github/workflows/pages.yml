@@ -24,6 +24,8 @@ jobs:
           node-version: 20
       - name: Lesson positions are legal and answers match Stockfish
         run: node scripts/verify-lessons.mjs
+      - name: Openings Academy lines are legal and traps really win
+        run: node scripts/verify-academy.mjs
       - name: Move tree, service worker
         run: |
           node scripts/test-movetree.mjs
@@ -34,6 +36,7 @@ jobs:
         run: |
           node scripts/test-firebase-online.mjs
           node scripts/test-firebase-social.mjs
+          node scripts/test-firebase-clubs.mjs
 
   deploy:
     needs: test

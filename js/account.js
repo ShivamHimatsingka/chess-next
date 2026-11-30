@@ -4,7 +4,7 @@
 import { settings, storage, applySettings, onSettingsChange } from './store.js';
 import { backend } from './backend.js';
 
-const SYNC_KEYS = ['settings', 'ratings', 'games', 'lessons', 'lesson-progress', 'solved-puzzles', 'rush-best', 'vision', 'opening-favorites', 'opening-trainer', 'local-tournament'];
+const SYNC_KEYS = ['settings', 'ratings', 'games', 'lessons', 'lesson-progress', 'solved-puzzles', 'rush-best', 'vision', 'opening-favorites', 'opening-trainer', 'local-tournament', 'academy-progress'];
 const ONLINE_CATEGORIES = ['bullet', 'blitz', 'rapid'];
 
 export const account = new EventTarget();
@@ -38,11 +38,19 @@ export function mergeBlobs(local, remote) {
   const ratings = { ...(remote.ratings || {}) };
   for (const [category, entry] of Object.entries(local.ratings || {})) if (!ratings[category] || (entry.games || 0) > (ratings[category].games || 0)) ratings[category] = entry;
   out.ratings = ratings;
-  out['rush-best'] = Object.fromEntries(['3'].map(k => [k, Math.max(local['rush-best']?.[k] || 0, remote['rush-best']?.[k] || 0)]));
+  out['rush-best'] = Object.fromEntries(['3', '5', 'survival'].map(k => [k, Math.max(local['rush-best']?.[k] || 0, remote['rush-best']?.[k] || 0)]));
   out.vision = { best: Math.max(local.vision?.best || 0, remote.vision?.best || 0) };
   out['opening-trainer'] = { best: Math.max(local['opening-trainer']?.best || 0, remote['opening-trainer']?.best || 0), correct: Math.max(local['opening-trainer']?.correct || 0, remote['opening-trainer']?.correct || 0) };
   out.settings = remote.settings || local.settings;
   out['local-tournament'] = remote['local-tournament'] || local['local-tournament'];
+  // Academy progress: keep the best of each field per opening.
+  const academy = { ...(local['academy-progress'] || {}) };
+  for (const [id, value] of Object.entries(remote['academy-progress'] || {})) {
+    const mine = academy[id] || {};
+    academy[id] = { studied: Boolean(mine.studied || value.studied), drills: Math.max(mine.drills || 0, value.drills || 0), quiz: Math.max(mine.quiz ?? -1, value.quiz ?? -1) };
+    if (academy[id].quiz < 0) delete academy[id].quiz;
+  }
+  if (Object.keys(academy).length) out['academy-progress'] = academy;
   for (const key of Object.keys(out)) if (out[key] === undefined) delete out[key];
   return out;
 }

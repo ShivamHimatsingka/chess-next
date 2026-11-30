@@ -40,7 +40,7 @@ await C.social.declineRequest({ id: 'x_y' }).catch(() => {}); // no-op on missin
 
 // ----- messages -----
 let got = []; const stop = B.social.openChat('uA', list => { got = list; });
-await A.social.sendMessage('uB', 'hello Bob'); await B.social.sendMessage('uA', 'hi Ann'); await wait(30);
+await A.social.sendMessage('uB', 'hello Bob'); await wait(5); await B.social.sendMessage('uA', 'hi Ann'); await wait(30);
 ok(got.length === 2 && got[0].text === 'hello Bob' && got[1].uid === 'uB', 'messages delivered in order to a live listener');
 ok([...store.keys()].some(k => k.startsWith('dm/uA_uB/messages/')), 'conversation id is the sorted uid pair');
 await rejects(() => A.social.sendMessage('uB', '   '), /Empty/, 'blank messages rejected'); stop();

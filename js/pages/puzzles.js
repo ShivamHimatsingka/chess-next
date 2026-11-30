@@ -55,7 +55,7 @@ export function mount(root) {
 
   function render(statusHtml = '', controls = '') {
     const rating = getRatings().puzzles.value;
-    const rushInfo = rush ? `<div class="rush-bar"><span class="rush-time" id="rushTime">${formatClock(rush.left)}</span><span>Score <b>${rush.score}</b></span><span class="strikes">${'✖'.repeat(rush.strikes)}${'◇'.repeat(3 - rush.strikes)}</span></div>` : '';
+    const rushInfo = rush ? `<div class="rush-bar"><span class="rush-time" id="rushTime">${rush.mode === 'survival' ? '∞' : formatClock(rush.left)}</span><span>Score <b>${rush.score}</b></span><span class="strikes">${'✖'.repeat(rush.strikes)}${'◇'.repeat(3 - rush.strikes)}</span></div>` : '';
     panel.innerHTML = `${header()}
       <div class="puzzle-meta"><div><small>Your puzzle rating</small><strong>${rating}</strong></div><div><small>Puzzle rating</small><strong>${puzzle ? puzzle.rating : '—'}</strong></div><div><small>Solved</small><strong>${solvedSet().size}</strong></div></div>
       ${rushInfo}
@@ -216,22 +216,29 @@ export function mount(root) {
   }
 
   // ---------- rush ----------
+  // Modes: 3 minutes, 5 minutes, or Survival (no clock, three strikes).
+  const RUSH_MODES = { 3: { label: '3 minutes', ms: 180000 }, 5: { label: '5 minutes', ms: 300000 }, survival: { label: 'Survival', ms: Infinity } };
+
   function startRushIntro() {
     puzzle = null;
     board.setInteractive(false);
     board.setPosition(new Chess());
-    const best = storage.get('rush-best', { 3: 0 })[3] || 0;
-    render(`<p>Solve as many puzzles as you can in <strong>3 minutes</strong>. Three mistakes and you’re out.</p><p>Best score: <strong>${best}</strong></p>`, '<button class="btn btn-green btn-xl" data-act="rush-start">Start Rush</button>');
-    panel.querySelector('[data-act="rush-start"]').addEventListener('click', () => {
-      rush = { left: 180000, score: 0, strikes: 0, end: Date.now() + 180000 };
-      rushTimer = setInterval(() => {
-        rush.left = rush.end - Date.now();
-        const el = $('#rushTime', panel);
-        if (el) el.textContent = formatClock(rush.left);
-        if (rush.left <= 0) rushFinish();
-      }, 200);
+    const bests = storage.get('rush-best', {});
+    render(`<p>Solve as many puzzles as you can. Three mistakes and you’re out.</p>
+      <div class="rush-modes">${Object.entries(RUSH_MODES).map(([key, info]) => `<button class="btn btn-green" data-rush="${key}"><span>${info.label}</span><small>Best: ${bests[key] || 0}</small></button>`).join('')}</div>`);
+    panel.querySelectorAll('[data-rush]').forEach(button => button.addEventListener('click', () => {
+      const key = button.dataset.rush, info = RUSH_MODES[key];
+      rush = { mode: key, left: info.ms, score: 0, strikes: 0, end: Date.now() + info.ms };
+      if (info.ms !== Infinity) {
+        rushTimer = setInterval(() => {
+          rush.left = rush.end - Date.now();
+          const el = $('#rushTime', panel);
+          if (el) el.textContent = formatClock(rush.left);
+          if (rush.left <= 0) rushFinish();
+        }, 200);
+      }
       load();
-    });
+    }));
   }
 
   function rushStrike() {
@@ -245,15 +252,15 @@ export function mount(root) {
 
   function rushFinish() {
     clearInterval(rushTimer);
-    const score = rush?.score || 0;
+    const score = rush?.score || 0, key = rush?.mode || '3';
     rush = null;
     locked = true;
     board.setInteractive(false);
     const bests = storage.get('rush-best', {});
-    const record = score > (bests[3] || 0);
-    if (record) { bests[3] = score; storage.set('rush-best', bests); }
+    const record = score > (bests[key] || 0);
+    if (record) { bests[key] = score; storage.set('rush-best', bests); window.dispatchEvent(new Event('chess-next-progress')); }
     play('end');
-    render(`<div class="result-card"><h3>Rush over</h3><p>You solved <strong>${score}</strong> puzzle${score === 1 ? '' : 's'}.</p>${record ? '<div class="rating-change up">New personal best!</div>' : ''}</div>`, '<button class="btn btn-green" data-act="rush-again">Play again</button>');
+    render(`<div class="result-card"><h3>Rush over · ${RUSH_MODES[key].label}</h3><p>You solved <strong>${score}</strong> puzzle${score === 1 ? '' : 's'}.</p>${record ? '<div class="rating-change up">New personal best!</div>' : ''}</div>`, '<button class="btn btn-green" data-act="rush-again">Play again</button>');
     panel.querySelector('[data-act="rush-again"]').addEventListener('click', () => switchMode('rush'));
   }
 

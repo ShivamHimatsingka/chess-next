@@ -20,7 +20,7 @@ You asked for every feature of chess.com. That is not achievable by one develope
 | Variants (Chess960, 3-check, crazyhouse…) | ❌ | The rules library used doesn't support them |
 | Online tournaments (arena / Swiss), team matches | ❌ | Needs a server referee; a local tournament manager ✅ is included |
 | Spectating live games | ✅ | Live page lists games in progress and lets you watch (Firebase). No featured "TV" channel or broadcasts |
-| Clubs, teams | ❌ | |
+| Clubs | ✅ | Create or join clubs, member list, club chat (Firebase). No club matches or club leaderboards yet |
 | Fair-play / anti-cheat, title verification | ❌ | Impossible without a trusted server and staff |
 
 ## Board and interface
@@ -46,8 +46,9 @@ You asked for every feature of chess.com. That is not achievable by one develope
 | Endgame tablebase | ✅ | ≤ 7 pieces, live from Lichess |
 | Position editor, PGN / FEN import and export | ✅ | |
 | Lessons | 🟡 | 32 interactive lessons (113 steps) verified against Stockfish; chess.com has hundreds plus videos |
-| Puzzles: daily, practice, Rush, rating | ✅ | From the Lichess database, with a theme filter (mate in N, fork, pin, skewer, endgame…). Puzzle Battle (head-to-head) ❌ |
+| Puzzles: daily, practice, Rush, rating | ✅ | From the Lichess database, with a theme filter (mate in N, fork, pin, skewer, endgame…). Rush in 3-minute, 5-minute and Survival modes. Puzzle Battle (head-to-head) ❌ |
 | Opening trainer, vision trainer, gambits | ✅ | |
+| **Openings Academy** | ✅ | 18 openings and 14 gambits, each with ideas, plans for both sides, an annotated main line, variations, traps, a drill and a quiz. All 164 lines are checked for legality and against Stockfish; traps are verified to really win |
 | Video library, articles, AI coach | ❌ | Content and licensing |
 
 ## Accounts and social
@@ -61,4 +62,4 @@ You asked for every feature of chess.com. That is not achievable by one develope
 | Friends, requests, direct messages, invites, online status | ✅ | Firebase only. In-app notification badge; no push or email notifications |
 | Forums, blogs, clubs, memberships | ❌ | |
 
-What is still ❌ falls into three groups: needs a trusted server or staff (anti-cheat, titles, online tournaments with fair pairing, clubs/teams, forums); needs paid developer accounts or licensed content (Apple/Facebook sign-in, videos, lessons at chess.com's scale, native apps); or needs a different rules engine (Chess960 and other variants).
+What is still ❌ falls into three groups: needs a trusted server or staff (anti-cheat, titles, online tournaments with fair pairing, club matches, forums); needs paid developer accounts or licensed content (Apple/Facebook sign-in, videos, lessons at chess.com's scale, native apps); or needs a different rules engine (Chess960 and other variants).

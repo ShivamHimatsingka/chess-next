@@ -56,6 +56,34 @@ service cloud.firestore {
       allow delete: if signedIn() && (resource.data.from.uid == request.auth.uid || resource.data.to == request.auth.uid);
     }
 
+    // ---- clubs: public to join; members chat; the owner can delete ----
+    match /clubs/{clubId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.owner == request.auth.uid
+                    && request.resource.data.name is string && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 40
+                    && request.resource.data.memberCount == 1;
+      // The owner may edit; anyone joining or leaving may only change memberCount by one.
+      allow update: if signedIn() && (resource.data.owner == request.auth.uid
+                    || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount'])
+                        && request.resource.data.memberCount - resource.data.memberCount in [-1, 1]));
+      allow delete: if signedIn() && resource.data.owner == request.auth.uid;
+
+      match /members/{memberUid} {
+        allow read: if signedIn();
+        allow create: if isOwner(memberUid);
+        allow delete: if isOwner(memberUid) || get(/databases/$(database)/documents/clubs/$(clubId)).data.owner == request.auth.uid;
+      }
+      match /messages/{messageId} {
+        allow read: if signedIn() && exists(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid));
+        allow create: if signedIn() && exists(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid))
+                      && request.resource.data.uid == request.auth.uid
+                      && request.resource.data.text is string && request.resource.data.text.size() <= 300;
+      }
+    }
+    match /users/{uid}/clubs/{clubId} {
+      allow read, write: if isOwner(uid);
+    }
+
     // ---- direct messages between two users (document id = the two uids, sorted, joined by "_") ----
     match /dm/{pairId}/messages/{messageId} {
       allow read: if signedIn() && request.auth.uid in pairId.split('_');

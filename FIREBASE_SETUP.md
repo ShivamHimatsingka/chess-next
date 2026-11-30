@@ -33,7 +33,7 @@ In <https://console.cloud.google.com/apis/credentials> open the **Browser key** 
 ## What you get
 - **Sign in with Google** (name and photo only); progress, settings, piece set, lessons and games sync across devices and merge on first sign-in.
 - **Online play:** matchmaking by time control, friend links and codes, rematch, chat, draws, takeback requests, resign, premoves, clocks.
-- **Friends:** requests, direct messages, online status, live or daily (days-per-move) challenges, a **Live** page to spectate games in progress.
+- **Friends and clubs:** requests, direct messages, online status, live or daily (days-per-move) challenges, clubs with chat, a **Live** page to spectate games in progress.
 - **Ratings and a leaderboard** (bullet, blitz, rapid) for rated games between signed-in players.
 
 ## Be aware of (honest limits)

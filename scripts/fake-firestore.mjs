@@ -27,7 +27,7 @@ export const fake = {
   async addDoc(coll, data) { const ref = fake.doc(coll); write(ref.path, clone(data)); return ref; },
   async updateDoc(ref, patch) { applyUpdate(ref.path, patch); },
   async deleteDoc(ref) { write(ref.path, undefined); },
-  async getDocs(q) { const docs = runQuery(q); return { docs, empty: !docs.length }; },
+  async getDocs(q) { const docs = runQuery(q.type === 'collection' ? { coll: q, constraints: [] } : q); return { docs, empty: !docs.length }; },
   onSnapshot(target, cb) {
     const listener = { target, cb, last: new Map() };
     listeners.add(listener);

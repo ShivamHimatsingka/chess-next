@@ -25,8 +25,9 @@ The app picks its backend automatically: Firebase if `js/firebase-config.js` is 
 See [FEATURES.md](FEATURES.md) for an honest comparison with large commercial chess sites (what is built, partial, or not possible here).
 
 - **Play:** online matchmaking, friend links, custom time controls, premoves, rematch, chat, draw/resign/abort/takeback requests; **daily (correspondence) games**; 12 computer opponents; pass-and-play
-- **Social (Firebase):** friends, requests, direct messages, invites, spectate live games
+- **Social (Firebase):** friends, requests, direct messages, invites, clubs with chat, spectate live games
 - **Learn:** 32 interactive lessons in 5 courses, each position checked against Stockfish (`node scripts/verify-lessons.mjs`)
+- **Openings Academy:** 18 openings + 14 gambits with plans, annotated lines, variations, traps, drills and quizzes, all engine-verified (`node scripts/verify-academy.mjs`)
 - **Improve:** game review (Brilliant…Blunder, accuracy per phase, eval graph, retry your mistakes), analysis board with **move variations**, analysis board with live engine lines, **master-games opening explorer and endgame tablebase** (live from Lichess), puzzles (daily / practice by theme / Rush), opening trainer, vision trainer
 - **Make it yours:** 9 original SVG piece sets, 6 board themes, light/dark, sounds
 - **Track:** ratings per category, game history with import/export, badges, leaderboard, local tournament manager
@@ -51,6 +52,8 @@ node scripts/verify-lessons.mjs          # lesson positions and answers vs Stock
 node scripts/test-firebase-game.mjs      # clocks, results, Elo helpers
 node scripts/test-firebase-online.mjs    # matchmaking, moves, takebacks, ratings, flags… on a fake Firestore
 node scripts/test-firebase-social.mjs    # friends, messages, invites, daily games, spectating
+node scripts/test-firebase-clubs.mjs     # clubs and club chat
+node scripts/verify-academy.mjs          # Openings Academy lines and traps
 node scripts/test-movetree.mjs           # analysis variation tree
 node scripts/test-sw.mjs                 # service worker caching logic
 ```
