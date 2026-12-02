@@ -93,7 +93,7 @@ export const E4_OTHER_GAMBITS = [
     mistakes: ['Not following up with Qe1–h4.', 'As Black, opening lines toward your own king.'],
   }),
   gambit({
-    id: 'najdorf-poisoned-pawn', name: 'Najdorf: Poisoned Pawn Variation', eco: 'B97', side: 'white', level: 'Advanced',
+    id: 'najdorf-poisoned-pawn', key: '8.Qd2', name: 'Najdorf: Poisoned Pawn Variation', eco: 'B97', side: 'white', level: 'Advanced',
     start: '1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Bg5 e6 7. f4 Qb6 8. Qd2 Qxb2',
     summary: 'In the Najdorf, Black’s queen grabs the b2 pawn and White gets a huge lead in development. Fischer’s favourite and one of the most analysed lines in chess.',
     comp: 'A big lead in development and open lines while the black queen is offside.',

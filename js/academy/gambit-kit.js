@@ -12,7 +12,7 @@ const sanOf = label => label.replace(/^\d+\.(\.\.)?/, '');
 
 export function gambit(o) {
   return {
-    id: o.id, name: o.name, eco: o.eco, side: o.side, kind: 'gambit', level: o.level, start: o.start,
+    id: o.id, key: o.key, name: o.name, eco: o.eco, side: o.side, kind: 'gambit', level: o.level, start: o.start,
     summary: o.summary, compensation: o.comp, ideas: o.ideas,
     plans: { white: o.pw, black: o.pb }, accept: o.accept, decline: o.decline,
     pros: o.pros, cons: o.cons,
@@ -38,7 +38,7 @@ const hash = text => [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0
 
 /** Adds a "which move starts it?" question to each entry, with distractors taken from other entries. */
 export function withQuizzes(entries) {
-  const moves = entries.map(e => definingMove(e.start));
+  const moves = entries.map(e => e.key || definingMove(e.start));
   return entries.map((entry, i) => {
     const right = moves[i];
     const others = [...new Set(moves.filter(m => m !== right))];
@@ -48,7 +48,8 @@ export function withQuizzes(entries) {
     const options = [...wrong];
     const at = h % 3;
     options.splice(at, 0, right);
-    const auto = { q: `Which move starts the ${entry.name}?`, options, answer: at, why: `${entry.start} — ${right} is the move that offers the material.` };
-    return { ...entry, quiz: [auto, ...entry.quiz] };
+    const auto = { q: `Which move starts the ${entry.name}?`, options, answer: at, why: `${entry.start} — ${right} is the move that defines it.` };
+    const { key, ...rest } = entry;
+    return { ...rest, quiz: [auto, ...entry.quiz] };
   });
 }

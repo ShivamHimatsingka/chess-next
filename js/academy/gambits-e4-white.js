@@ -310,7 +310,7 @@ export const E4_WHITE_GAMBITS = [
     mistakes: ['Neglecting the f4 pawn.', 'As Black, playing passively; you must counterattack.'],
   }),
   gambit({
-    id: 'ryder-gambit', name: 'Blackmar–Diemer: Ryder Gambit', eco: 'D00', side: 'white', level: 'Advanced',
+    id: 'ryder-gambit', key: '5.Qxf3', name: 'Blackmar–Diemer: Ryder Gambit', eco: 'D00', side: 'white', level: 'Advanced',
     start: '1. d4 d5 2. e4 dxe4 3. Nc3 Nf6 4. f3 exf3 5. Qxf3 Qxd4',
     summary: 'The craziest Blackmar–Diemer line: White lets Black take a second pawn with the queen and aims for a huge lead in development and an attack on the queen.',
     comp: 'Two pawns sacrificed for a massive lead in development and open files.',

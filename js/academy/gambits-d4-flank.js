@@ -3,7 +3,7 @@ import { gambit } from './gambit-kit.js';
 
 export const D4_FLANK_GAMBITS = [
   gambit({
-    id: 'queens-gambit-accepted', name: 'Queen’s Gambit Accepted', eco: 'D20–D29', side: 'white', level: 'Beginner',
+    id: 'queens-gambit-accepted', key: '2.c4', name: 'Queen’s Gambit Accepted', eco: 'D20–D29', side: 'white', level: 'Beginner',
     start: '1. d4 d5 2. c4 dxc4',
     summary: 'The most famous “gambit” of all — though not a real sacrifice, because White can always win the c4 pawn back. Black gives up the centre for free development and a target on d4.',
     comp: 'A free centre for White and easy recovery of the pawn.',
@@ -22,7 +22,7 @@ export const D4_FLANK_GAMBITS = [
     mistakes: ['Trying to keep the c4 pawn.', 'As White, delaying Bxc4 for no reason.'],
   }),
   gambit({
-    id: 'marshall-gambit-semi-slav', name: 'Semi-Slav: Marshall Gambit', eco: 'D31', side: 'white', level: 'Advanced',
+    id: 'marshall-gambit-semi-slav', key: '4.e4', name: 'Semi-Slav: Marshall Gambit', eco: 'D31', side: 'white', level: 'Advanced',
     start: '1. d4 d5 2. c4 c6 3. Nc3 e6 4. e4 dxe4 5. Nxe4 Bb4+ 6. Bd2 Qxd4 7. Bxb4',
     summary: 'White gives the d4 pawn and lets the queen take with check on e4, gaining the bishop pair and dark-square attacking chances.',
     comp: 'The bishop pair and dark-square pressure.',
@@ -40,7 +40,7 @@ export const D4_FLANK_GAMBITS = [
     mistakes: ['Not using the dark squares.', 'As Black, keeping the queen in the centre.'],
   }),
   gambit({
-    id: 'botvinnik-semi-slav', name: 'Semi-Slav: Botvinnik System', eco: 'D44', side: 'white', level: 'Advanced',
+    id: 'botvinnik-semi-slav', key: '6.e4', name: 'Semi-Slav: Botvinnik System', eco: 'D44', side: 'white', level: 'Advanced',
     start: '1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 e6 5. Bg5 dxc4 6. e4 b5 7. e5 h6 8. Bh4 g5 9. Nxg5',
     summary: 'One of the sharpest openings ever played: White sacrifices a piece on g5 and Black keeps an extra pawn on c4. Both kings are in danger.',
     comp: 'Huge activity and a dangerous kingside pawn on e5/f6.',
@@ -76,7 +76,7 @@ export const D4_FLANK_GAMBITS = [
     mistakes: ['Slow development.', 'As Black, opening the kingside.'],
   }),
   gambit({
-    id: 'geller-gambit', name: 'Slav: Geller Gambit', eco: 'D15', side: 'white', level: 'Intermediate',
+    id: 'geller-gambit', key: '5.e4', name: 'Slav: Geller Gambit', eco: 'D15', side: 'white', level: 'Intermediate',
     start: '1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5',
     summary: 'White offers the c4 pawn in the Slav and plays e4–e5 to drive the f6 knight away, gaining space and attacking chances.',
     comp: 'Space with e5 and attacking chances.',
@@ -221,7 +221,7 @@ export const D4_FLANK_GAMBITS = [
     mistakes: ['Slow play.', 'As Black, ignoring Qh5+.'],
   }),
   gambit({
-    id: 'reti-gambit', name: 'Réti Gambit', eco: 'A09', side: 'white', level: 'Beginner',
+    id: 'reti-gambit', key: '2.c4', name: 'Réti Gambit', eco: 'A09', side: 'white', level: 'Beginner',
     start: '1. Nf3 d5 2. c4 dxc4',
     summary: 'White offers the c4 pawn in the Réti, usually recovering it with e3 and Bxc4 or Qa4+. Like the QGA, more a pawn exchange than a true gambit.',
     comp: 'Central control and easy recovery of the pawn.',
