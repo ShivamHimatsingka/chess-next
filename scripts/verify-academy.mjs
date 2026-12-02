@@ -6,6 +6,7 @@ import { Chess } from '../vendor/chess.js';
 import { ACADEMY, parseLine } from '../js/academy-data.js';
 
 const useEngine = !process.argv.includes('--no-engine');
+const onlyNew = process.argv.includes('--new'); // only entries built with gambit-kit (faster while editing)
 const enginePath = fileURLToPath(new URL('../vendor/stockfish-19-lite-single.js', import.meta.url));
 let proc, buffer = '', waiter = null;
 function startEngine() {
@@ -37,6 +38,7 @@ function play(line, where) {
 if (useEngine) startEngine();
 const ids = new Set();
 for (const entry of ACADEMY) {
+  if (onlyNew && !entry.main.noteMoves) continue;
   const w = entry.id;
   if (ids.has(w)) bad(w, 'duplicate id'); ids.add(w);
   for (const key of ['name', 'eco', 'side', 'kind', 'level', 'start', 'summary']) if (!entry[key]) bad(w, `missing ${key}`);
@@ -46,6 +48,8 @@ for (const entry of ACADEMY) {
   if (main && start && !main.history().join(' ').startsWith(start.history().join(' '))) bad(w, 'main line does not begin with the defining position');
   const plies = parseLine(entry.main.line).length;
   for (const [ply, text] of entry.main.notes) if (!(ply >= 1 && ply <= plies) || !text) bad(w, `note at ply ${ply} is outside the main line (${plies} plies)`);
+  if (main && entry.main.noteMoves) { const hist = main.history(); for (const [ply, san] of entry.main.noteMoves) if (hist[ply - 1] !== san) bad(w, `note "${san}" does not match move ${ply} of the main line (${hist[ply - 1]})`); }
+  for (const q of entry.quiz) if (new Set(q.options).size !== q.options.length) bad(w, `quiz "${q.q}" has duplicate options`);
   for (const q of entry.quiz) if (!(q.answer >= 0 && q.answer < q.options.length) || !q.why) bad(w, `quiz "${q.q}" is malformed`);
   if (entry.kind === 'gambit') for (const key of ['compensation', 'accept', 'decline']) if (!entry[key]) bad(w, `gambit missing ${key}`);
   const limit = entry.kind === 'gambit' ? 260 : 170;

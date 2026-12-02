@@ -50,7 +50,7 @@ You asked for every feature of chess.com. That is not achievable by one develope
 | Lessons | 🟡 | 32 interactive lessons (113 steps) verified against Stockfish; chess.com has hundreds plus videos |
 | Puzzles: daily, practice, Rush, rating | ✅ | From the Lichess database, with a theme filter (mate in N, fork, pin, skewer, endgame…). Rush in 3-minute, 5-minute and Survival modes. Puzzle Battle (head-to-head) ❌ |
 | Opening trainer, vision trainer, gambits | ✅ | |
-| **Openings Academy** | ✅ | 18 openings and 14 gambits, each with ideas, plans for both sides, an annotated main line, variations, traps, a drill and a quiz. All 164 lines are checked for legality and against Stockfish; traps are verified to really win |
+| **Openings Academy** | ✅ | 18 openings and 101 gambits (King’s Gambit lines, Evans, Stafford, Traxler, Marshall, Botvinnik, Blumenfeld, From’s and many more), each with ideas, plans for both sides, an annotated main line, variations, traps, a drill and a quiz. All 433 lines are checked for legality and against Stockfish; traps are verified to really win |
 | Video library, articles, AI coach | ❌ | Content and licensing |
 
 ## Accounts and social
